@@ -1,7 +1,7 @@
 {
   "title": "Law for AI Safety",
   "description": "Bringing together legal professionals to address large-scale AI risks and advance AI safety.",
-  "updatedAt": "2026-10-15",
+  "updatedAt": "2026-12-09",
   "blocks": [
     {
       "type": "hero",
@@ -128,7 +128,7 @@
       "members": [
         {
           "name": "Karolina Gruzel",
-          "role": "Executive Director and Board Member",
+          "role": "Executive Director",
           "bio": "Educational background in European Law. Field-builder, Moral Ambition for AI. AI Policy Strategy Fellow, Successif. AI Policy and Research Communicator.",
           "linkedin": "https://www.linkedin.com/in/karolina-gruzel/",
           "photo": "/images/karolina-gruzel.webp",
@@ -136,7 +136,7 @@
         },
         {
           "name": "Raphaël Weuts",
-          "role": "Partnerships Lead and Board Member",
+          "role": "AI Governance Advisor",
           "bio": "AI governance consultant. Author of On Accuracy of European AI Law. European representative in the Asia-Europe for AI Network AI Governance working group. Former visiting professor in AI at UC Leuven.",
           "linkedin": "https://www.linkedin.com/in/raphaelweuts/",
           "photo": "/images/raphael-weuts.webp",
@@ -144,7 +144,7 @@
         },
         {
           "name": "Katie Stewart",
-          "role": "Operations Lead and Board Member",
+          "role": "Finance Advisor",
           "bio": "Senior research manager and financial sector specialist. Former ops at the Future of Humanity Institute and research and project manager at RAND.",
           "linkedin": "https://www.linkedin.com/in/katie-stewart-uk/",
           "photo": "/images/katie-stewart.webp",
@@ -160,7 +160,7 @@
         },
         {
           "name": "Raluca Spataru",
-          "role": "Legal Advisor",
+          "role": "Legal Advisor and Project Lead for Freedom of Information initiative.",
           "bio": "President of the Romanian chapter of PauseAI. Romanian lawyer with 15 years' experience.",
           "linkedin": "https://www.linkedin.com/in/raluca-spataru-01a439302/",
           "photo": "/images/raluca-spataru.webp",
@@ -168,11 +168,11 @@
         },
         {
           "name": "Cristian Teodorescu",
-          "role": "Council of Europe Advisor and Outreach Coordinator",
+          "role": "Strategy & Operations Lead",
           "bio": "Educational background in Human Rights Law. Managing Director at Neo Teo. Former senior expert for the Romanian Government.",
           "linkedin": "https://www.linkedin.com/in/cryptoescu/",
           "photo": "/images/cristian-teodorescu.webp",
-          "photoAlt": "Portrait of Cristian Teodorescu"
+          "photoAlt": "Portrait of Cristian"
         },
         {
           "name": "Julia Moncmanova",
@@ -207,7 +207,7 @@
         {
           "name": "Carey Lening",
           "role": "Data Protection and Tech Policy Consultant",
-          "bio": "Former lawyer with over 20 years in privacy and tech, including at Meta. Background in journalism. Author of the Privacat Insights newsletter, on what happens when big tech becomes ungovernable. Associate Programme Lead for Law for AI Safety's Freedom of Information initiative.",
+          "bio": "Former lawyer with over 20 years in privacy and tech, including at Meta. Background in journalism. Author of the Privacat Insights newsletter, on what happens when big tech becomes ungovernable. Assistant Project Lead for Law for AI Safety's Freedom of Information initiative.",
           "linkedin": "https://www.linkedin.com/in/privacat/",
           "group": "Legal"
         },
