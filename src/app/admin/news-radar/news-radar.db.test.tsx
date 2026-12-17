@@ -422,15 +422,19 @@ describe("the items page", () => {
     };
     const runId = await seedRun(MONDAY, [found(1)]);
     await db.update(newsRadarRuns).set({ aiSummary: briefing, email: EMAIL_SENT }).where(eq(newsRadarRuns.id, runId));
-    // A later summary whose email Brevo refused was never seen by the team, so it is not the one shown.
+    // A later summary whose email Brevo refused was never seen by the team, and one from a run by
+    // hand is not a weekly email, so neither is the one shown.
     const unsent = await seedRun(new Date("2026-12-01T06:00:00Z"), []);
     await db.update(newsRadarRuns).set({ aiSummary: { ...briefing, bottomLine: "Never sent." }, email: "Not sent: Brevo refused it. See the function log." }).where(eq(newsRadarRuns.id, unsent));
+    const byHand = await seedRun(new Date("2026-12-02T06:00:00Z"), []);
+    await db.update(newsRadarRuns).set({ trigger: "manual", aiSummary: { ...briefing, bottomLine: "A test send." }, email: EMAIL_SENT }).where(eq(newsRadarRuns.id, byHand));
     await signInAs("admin");
     render(await page());
     const summary = within(screen.getByRole("region", { name: "AI Summary" }));
-    expect(summary.getByText(/From the weekly email of 30 Nov 2026/)).toBeInTheDocument();
+    expect(summary.getByText(/From the weekly email of 30 Nov 2026: drafted by AI \(Claude\), without review, from the items in that email/)).toBeInTheDocument();
     expect(summary.getByText("A first AI Act fine is the main development.")).toBeInTheDocument();
     expect(screen.queryByText("Never sent.")).not.toBeInTheDocument();
+    expect(screen.queryByText("A test send.")).not.toBeInTheDocument();
     expect(summary.getByText("1. Update: First AI Act fine")).toBeInTheDocument();
     expect(summary.getAllByRole("link", { name: "News" }).map((a) => a.getAttribute("href"))).toEqual(["https://news.test/1", "https://news.test/1"]);
     expect(summary.getByRole("link", { name: "Item 1" })).toHaveAttribute("href", "https://news.test/1");

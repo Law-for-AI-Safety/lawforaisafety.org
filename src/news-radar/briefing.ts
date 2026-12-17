@@ -16,12 +16,14 @@ import { CONFIDENCES, LIKELIHOODS, type BriefingEntry, type BriefingLink, type B
 
 export const BRIEFING_MODEL = "claude-opus-5-5";
 
-/**
- * How long one attempt may take, at most: run.ts gives less when the run has less time left. The
- * SDK tries once more after a timeout or a 5xx (BRIEFING_RETRIES).
- */
+/** How long one attempt may take, at most. */
 export const BRIEFING_TIMEOUT_MS = 150_000;
-const BRIEFING_RETRIES = 1;
+
+/** Attempts: one more after a timeout, a lost connection or a server error, if time allows. */
+const BRIEFING_ATTEMPTS = 2;
+
+/** An attempt is not started with less time left than this (or than a whole attempt, if shorter). */
+export const BRIEFING_MIN_MS = 30_000;
 
 /** Most items sent: the email's top new items, then what was marked Useful. */
 export const BRIEFING_MAX_ITEMS = 40;
@@ -145,9 +147,16 @@ function parseOutput(format: { parse(content: string): Output }, text: string): 
   }
 }
 
-/** Why the call failed, in a line for the admin page. */
-function failure(err: unknown, timeoutMs: number): string {
-  if (err instanceof Anthropic.APIConnectionTimeoutError) return `Claude did not answer within ${Math.round(timeoutMs / 1000)}s`;
+const seconds = (ms: number) => (ms >= 1000 ? `${Math.round(ms / 1000)}s` : `${ms}ms`);
+
+/** Worth another attempt: the request timed out, never connected, or the server failed. */
+const retryable = (err: unknown) => err instanceof Anthropic.APIConnectionError || err instanceof Anthropic.InternalServerError;
+
+/** Why the call failed, in a line for the admin page, after `tries` attempts taking `tookMs` in all. */
+function failure(err: unknown, tries: number, tookMs: number): string {
+  if (err instanceof Anthropic.APIConnectionTimeoutError) {
+    return `Claude did not answer in time (${tries === 1 ? "1 try" : `${tries} tries`}, ${seconds(tookMs)} in all)`;
+  }
   if (err instanceof Anthropic.APIConnectionError) return "the Anthropic API could not be reached";
   if (err instanceof Anthropic.AuthenticationError) return "the Anthropic API refused the key (ANTHROPIC_API_KEY)";
   if (err instanceof Anthropic.RateLimitError) return "the Anthropic API turned the request away as over a rate or spend limit";
@@ -159,58 +168,79 @@ function failure(err: unknown, timeoutMs: number): string {
  * Drafts the briefing from `items` (dismissed ones are left out here too), or says why it could
  * not. Null when ANTHROPIC_API_KEY is unset or there are no items: there is then no summary and
  * nothing to say about it.
+ *
+ * Every attempt ends by `deadline` (a time in ms, as from Date.now()): the SDK's own retries are
+ * off, since its waits between attempts (a server's retry-after, its backoff) are not bounded by
+ * a timeout, and the second attempt here is made only if there is time for it.
  */
 export async function makeBriefing(
   items: BriefingItem[],
   now: Date,
-  { timeoutMs = BRIEFING_TIMEOUT_MS }: { timeoutMs?: number } = {},
+  { deadline = Date.now() + BRIEFING_ATTEMPTS * BRIEFING_TIMEOUT_MS, attemptMs = BRIEFING_TIMEOUT_MS }: { deadline?: number; attemptMs?: number } = {},
 ): Promise<BriefingResult | null> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return null;
   const given = items.filter((item) => item.state !== "dismissed").slice(0, BRIEFING_MAX_ITEMS);
   if (given.length === 0) return null;
 
-  try {
-    const client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: BRIEFING_RETRIES });
-    const format = betaZodOutputFormat(Output);
-    // `create` rather than `parse`, so the stop reason is read before the text is parsed.
-    const response = await client.beta.messages.create({
-      model: BRIEFING_MODEL,
-      max_tokens: 16_000,
-      thinking: { type: "adaptive" },
-      output_config: { effort: "medium", format },
-      // A refusal is retried on the model Anthropic recommends for its category.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: SYSTEM,
-      messages: [{ role: "user", content: briefingPrompt(given, now) }],
-    });
-    if (response.stop_reason === "refusal") {
-      const category = response.stop_details?.category;
-      return { ok: false, reason: `Claude declined to write it${category ? ` (${category})` : ""}` };
+  const started = Date.now();
+  const shortest = Math.min(BRIEFING_MIN_MS, attemptMs);
+  let lastError: unknown = null;
+  let tries = 0;
+  while (tries < BRIEFING_ATTEMPTS) {
+    const timeout = Math.min(attemptMs, deadline - Date.now());
+    if (timeout < shortest) break;
+    tries++;
+    try {
+      return await attempt(apiKey, given, now, timeout);
+    } catch (err) {
+      console.error("[news-radar] AI Summary failed", err);
+      lastError = err;
+      if (!retryable(err)) break;
     }
-    if (response.stop_reason === "max_tokens") return { ok: false, reason: "Claude ran out of room before finishing it" };
-    const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
-    const output = parseOutput(format, text);
-    if (!output) return { ok: false, reason: "Claude's answer was not a valid summary" };
-    const { entries, watch } = resolveLinks(output, given);
-    if (output.enough && entries.length === 0) return { ok: false, reason: "none of the summary's entries named one of this week's items" };
-    const usage = response.usage;
-    const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
-    return {
-      ok: true,
-      briefing: {
-        enough: output.enough && entries.length > 0,
-        bottomLine: output.bottom_line,
-        entries: output.enough ? entries : [],
-        watch: output.enough ? watch : [],
-        itemCount: given.length,
-        model: response.model,
-        usage: { inputTokens: input, outputTokens: usage.output_tokens, costUsd: costUsd(response.model, input, usage.output_tokens) },
-      },
-    };
-  } catch (err) {
-    console.error("[news-radar] AI Summary failed", err);
-    return { ok: false, reason: failure(err, timeoutMs) };
   }
+  if (tries === 0) return { ok: false, reason: "the sources left too little of the run's time to make it" };
+  return { ok: false, reason: failure(lastError, tries, Date.now() - started) };
+}
+
+/** One request to Claude; throws what the SDK throws. */
+async function attempt(apiKey: string, given: BriefingItem[], now: Date, timeout: number): Promise<BriefingResult> {
+  const client = new Anthropic({ apiKey, timeout, maxRetries: 0 });
+  const format = betaZodOutputFormat(Output);
+  // `create` rather than `parse`, so the stop reason is read before the text is parsed.
+  const response = await client.beta.messages.create({
+    model: BRIEFING_MODEL,
+    max_tokens: 16_000,
+    thinking: { type: "adaptive" },
+    output_config: { effort: "medium", format },
+    // A refusal is retried on the model Anthropic recommends for its category.
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: SYSTEM,
+    messages: [{ role: "user", content: briefingPrompt(given, now) }],
+  });
+  if (response.stop_reason === "refusal") {
+    const category = response.stop_details?.category;
+    return { ok: false, reason: `Claude declined to write it${category ? ` (${category})` : ""}` };
+  }
+  if (response.stop_reason === "max_tokens") return { ok: false, reason: "Claude ran out of room before finishing it" };
+  const text = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+  const output = parseOutput(format, text);
+  if (!output) return { ok: false, reason: "Claude's answer was not a valid summary" };
+  const { entries, watch } = resolveLinks(output, given);
+  if (output.enough && entries.length === 0) return { ok: false, reason: "none of the summary's entries named one of this week's items" };
+  const usage = response.usage;
+  const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+  return {
+    ok: true,
+    briefing: {
+      enough: output.enough && entries.length > 0,
+      bottomLine: output.bottom_line,
+      entries: output.enough ? entries : [],
+      watch: output.enough ? watch : [],
+      itemCount: given.length,
+      model: response.model,
+      usage: { inputTokens: input, outputTokens: usage.output_tokens, costUsd: costUsd(response.model, input, usage.output_tokens) },
+    },
+  };
 }

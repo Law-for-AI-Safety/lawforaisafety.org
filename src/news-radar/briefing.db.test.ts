@@ -117,7 +117,7 @@ describe("the AI Summary", { timeout: 20_000 }, () => {
 
   it("leaves the email as it was, saying in a line it could not be made, when Claude fails", async () => {
     newsSources.googleNews(FINE, "AI Act");
-    anthropic.failsWith(500, "api_error", "Overloaded");
+    anthropic.failsWith(500, "api_error", "Overloaded", 2);
     expect((await run()).email).toBe(EMAIL_SENT);
 
     const [email] = emails.to(GROUP);
@@ -136,6 +136,14 @@ describe("the AI Summary", { timeout: 20_000 }, () => {
     expect(anthropic.requests).toEqual([]);
     expect(emails.to(GROUP)[0].html).toContain("The AI Summary could not be made this week");
     expect((await runRow()).aiSummaryError).toBe("the sources left too little of the run's time to make it");
+  });
+
+  it("is skipped quietly without ANTHROPIC_API_KEY even when the run is short of time", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    newsSources.googleNews(FINE, "AI Act");
+    await runNewsRadar({ trigger: "schedule", now: MONDAY, sleep: async () => {}, timeLimitMs: 10_000 });
+    expect(emails.to(GROUP)[0].html).not.toContain("AI Summary");
+    expect(await runRow()).toMatchObject({ aiSummary: null, aiSummaryError: null });
   });
 
   it("records a refusal, and the email still goes out", async () => {

@@ -153,10 +153,45 @@ describe("makeBriefing", () => {
     expect(await makeBriefing([item(1), item(2)], NOW)).toEqual({ ok: false, reason: "Claude's answer was not a valid summary" });
   });
 
-  it("gives up after its time limit, trying once more first", async () => {
+  it("gives up after its time limit, trying once more first, and says how long it waited in all", async () => {
     anthropic.hangs(2);
-    expect(await makeBriefing([item(1), item(2)], NOW, { timeoutMs: 20 })).toEqual({ ok: false, reason: "Claude did not answer within 0s" });
+    const result = await makeBriefing([item(1), item(2)], NOW, { attemptMs: 20 });
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/^Claude did not answer in time \(2 tries, \d+ms in all\)$/) });
     expect(anthropic.requests).toHaveLength(2);
+  });
+
+  it("tries once more after a server error, and succeeds", async () => {
+    anthropic.failsWith(529, "overloaded_error", "Overloaded");
+    anthropic.writes(briefing());
+    expect(await makeBriefing([item(1), item(2)], NOW)).toMatchObject({ ok: true });
+    expect(anthropic.requests).toHaveLength(2);
+    // The SDK's own retries are off: its waits between attempts are not bounded by the deadline.
+    expect(anthropic.requests[1].headers.get("x-stainless-retry-count")).toBe("0");
+  });
+
+  it("does not retry what another try would not fix", async () => {
+    anthropic.failsWith(400, "invalid_request_error", "Bad");
+    anthropic.writes(briefing());
+    expect(await makeBriefing([item(1), item(2)], NOW)).toMatchObject({ ok: false });
+    expect(anthropic.requests).toHaveLength(1);
+  });
+
+  it("makes no attempt that could not finish by the deadline, and no second one without time for it", async () => {
+    expect(await makeBriefing([item(1), item(2)], NOW, { deadline: Date.now() + 10_000 })).toEqual({
+      ok: false,
+      reason: "the sources left too little of the run's time to make it",
+    });
+    expect(anthropic.requests).toEqual([]);
+    anthropic.hangs(2);
+    const result = await makeBriefing([item(1), item(2)], NOW, { deadline: Date.now() + 60, attemptMs: 50 });
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/^Claude did not answer in time \(1 try, /) });
+    expect(anthropic.requests).toHaveLength(1);
+  });
+
+  it("still makes nothing without a key or items, however little time is left", async () => {
+    expect(await makeBriefing([], NOW, { deadline: Date.now() })).toBeNull();
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    expect(await makeBriefing([item(1)], NOW, { deadline: Date.now() })).toBeNull();
   });
 
   it("says why the API turned it away", async () => {
@@ -168,7 +203,7 @@ describe("makeBriefing", () => {
     expect(await makeBriefing([item(1), item(2)], NOW)).toEqual({ ok: false, reason: "the Anthropic API refused the key (ANTHROPIC_API_KEY)" });
   });
 
-  it("says when the API cannot be reached", async () => {
+  it("says when the API cannot be reached, after trying twice", async () => {
     anthropic.unreachable();
     anthropic.unreachable();
     expect(await makeBriefing([item(1), item(2)], NOW)).toEqual({ ok: false, reason: "the Anthropic API could not be reached" });
