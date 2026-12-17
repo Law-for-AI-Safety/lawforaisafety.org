@@ -32,6 +32,17 @@ const recipient = z
   .refine((v) => v === null || z.email().safeParse(v).success, "The recipient must be an email address.");
 
 /**
+ * Whether a feed's host is a public domain name: not localhost or an internal name, and not an IP
+ * address, so the radar is never pointed at its own network.
+ */
+function isPublicHost(host: string): boolean {
+  const name = host.toLowerCase().replace(/\.$/, "");
+  if (name.startsWith("[") || /^[\d.]+$/.test(name) || /^0x/i.test(name)) return false;
+  if (!name.includes(".") || name === "localhost" || /\.(localhost|local|internal|home|lan)$/.test(name)) return false;
+  return true;
+}
+
+/**
  * A feed line as the form sends it: the outlet's name, then the feed's address, which is the last
  * thing on the line ("Lawfare https://www.lawfaremedia.org/feeds/...").
  */
@@ -41,7 +52,8 @@ export function parseFeedLine(line: string): Feed | string | null {
   const at = text.search(/\S+$/);
   const name = text.slice(0, at).trim();
   const url = text.slice(at);
-  if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) return `Put each feed's address, starting https://, at the end of its line: ${text.slice(0, 80)}`;
+  if (!/^https:\/\//i.test(url) || !URL.canParse(url)) return `Put each feed's address, starting https://, at the end of its line: ${text.slice(0, 80)}`;
+  if (!isPublicHost(new URL(url).hostname)) return `Give each feed's address by the outlet's domain name: ${url.slice(0, 80)}`;
   if (!name) return `Give each feed the outlet's name before its address: ${url.slice(0, 80)}`;
   if (name.length > LIMITS.nameLength) return `Keep each outlet's name under ${LIMITS.nameLength} characters.`;
   if (url.length > LIMITS.urlLength) return `Keep each feed's address under ${LIMITS.urlLength} characters.`;

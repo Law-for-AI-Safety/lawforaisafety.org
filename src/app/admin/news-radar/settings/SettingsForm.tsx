@@ -145,8 +145,15 @@ export default function SettingsForm({
           <span className="text-sm text-brand-black/60">
             One per line: the outlet&apos;s name, then its RSS or Atom feed&apos;s address (Lawfare https://…). Each feed is read whole
             every week and its articles kept when they match a topic. Add only outlets whose terms allow reading their feed.
+            {canSetRecipient ? "" : " Only technical admins can change the feeds."}
           </span>
-          <textarea value={feeds} onChange={(e) => setFeeds(e.target.value)} disabled={pending} rows={8} className={input} />
+          <textarea
+            value={feeds}
+            onChange={(e) => setFeeds(e.target.value)}
+            disabled={!canSetRecipient || pending}
+            rows={8}
+            className={`${input} disabled:bg-brand-black/5`}
+          />
         </label>
       </section>
 

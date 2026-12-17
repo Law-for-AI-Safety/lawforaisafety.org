@@ -62,6 +62,10 @@ describe("parseFeedLine", () => {
   it("says what is wrong with a line it cannot read", () => {
     expect(parseFeedLine("EDRi edri.org/feed")).toBe("Put each feed's address, starting https://, at the end of its line: EDRi edri.org/feed");
     expect(parseFeedLine("EDRi https://")).toBe("Put each feed's address, starting https://, at the end of its line: EDRi https://");
+    expect(parseFeedLine("EDRi http://edri.org/feed/")).toBe("Put each feed's address, starting https://, at the end of its line: EDRi http://edri.org/feed/");
+    for (const url of ["https://169.254.169.254/latest", "https://[::1]/feed", "https://localhost:3000/feed", "https://intranet/feed", "https://db.internal/feed", "https://0x7f000001/"]) {
+      expect(parseFeedLine(`Inside ${url}`)).toBe(`Give each feed's address by the outlet's domain name: ${url}`);
+    }
     expect(parseFeedLine(`${"x".repeat(121)} https://edri.org/feed/`)).toBe("Keep each outlet's name under 120 characters.");
     expect(parseFeedLine(`EDRi https://edri.org/${"x".repeat(500)}`)).toBe("Keep each feed's address under 500 characters.");
   });

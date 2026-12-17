@@ -76,12 +76,17 @@ export async function saveSettings(input: unknown): Promise<{ ok: true; topics: 
   if (!parsed.ok) return { ok: false, message: parsed.problem };
   const tech = isTechAdminEmail(session.email);
   const current = await getNewsRadarSettings();
-  const settings = tech ? parsed.settings : { ...parsed.settings, recipient: current.recipient };
+  // Only a technical admin may change where the weekly email goes, or which addresses the radar fetches.
+  const settings = tech ? parsed.settings : { ...parsed.settings, feeds: current.feeds, recipient: current.recipient };
   await saveNewsRadarSettings(settings, session.email);
   await recordAdminAction({
     actorEmail: session.email,
     action: "news_radar_settings",
-    detail: { topics: settings.topics.map((t) => t.id), recipientChanged: settings.recipient !== current.recipient },
+    detail: {
+      topics: settings.topics.map((t) => t.id),
+      recipientChanged: settings.recipient !== current.recipient,
+      feedsChanged: JSON.stringify(settings.feeds) !== JSON.stringify(current.feeds),
+    },
   });
   return { ok: true, topics: settings.topics };
 }

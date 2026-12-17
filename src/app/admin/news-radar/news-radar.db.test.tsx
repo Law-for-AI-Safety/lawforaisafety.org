@@ -456,8 +456,17 @@ describe("the settings page", () => {
     expect(screen.getByText(/^Last changed by tech@example.com/)).toBeInTheDocument();
   });
 
-  it("lists the outlet feeds one per line, and saves a change to them", async () => {
+  it("lets only a technical admin change the outlet feeds, one per line, and audits the change", async () => {
     await signInAs("admin");
+    render(await NewsRadarSettingsPage());
+    expect(screen.getByLabelText(/^Outlet feeds/)).toBeDisabled();
+    expect(screen.getByText(/Only technical admins can change the feeds\./)).toBeInTheDocument();
+    // A crafted request cannot change them either.
+    expect(await saveSettings({ ...DEFAULT_SETTINGS, feeds: ["Elsewhere https://elsewhere.example/feed"] })).toMatchObject({ ok: true });
+    expect((await getNewsRadarSettings()).feeds).toEqual(DEFAULT_SETTINGS.feeds);
+    cleanup();
+
+    await signInAs("tech");
     render(await NewsRadarSettingsPage());
     const feeds = screen.getByLabelText(/^Outlet feeds/);
     expect(feeds).toHaveValue(DEFAULT_SETTINGS.feeds.map((f) => `${f.name} ${f.url}`).join("\n"));
@@ -475,5 +484,7 @@ describe("the settings page", () => {
       { name: "Lawfare", url: "https://www.lawfaremedia.org/feeds/articles" },
       { name: "EDRi", url: "https://edri.org/feed/" },
     ]);
+    const audit = (await db.select().from(adminAuditLog)).filter((r) => r.action === "news_radar_settings").map((r) => r.detail);
+    expect(audit).toEqual([expect.objectContaining({ feedsChanged: false }), expect.objectContaining({ feedsChanged: true })]);
   });
 });

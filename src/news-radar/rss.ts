@@ -46,7 +46,7 @@ export function parseRss(xml: string): RssItem[] {
     const title = field(item, "title");
     const link = field(item, "link");
     if (!title || !link) continue;
-    const pub = field(item, "pubDate");
+    const pub = field(item, "pubDate") ?? field(item, "dc:date");
     const date = pub ? new Date(pub.text) : null;
     const source = field(item, "source");
     items.push({
@@ -66,6 +66,9 @@ const date = (text: string | undefined) => {
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
 };
 
+/** An attribute's value from a tag's attributes, in either kind of quotes. */
+const attr = (attrs: string, name: string) => attrs.match(new RegExp(`\\b${name}=(?:"([^"]*)"|'([^']*)')`))?.slice(1).find((v) => v !== undefined);
+
 /**
  * Atom entries as RSS items: the `alternate` link (or the only one), when it was published (or
  * else last updated), and its summary (or else its content).
@@ -75,7 +78,7 @@ export function parseAtom(xml: string): RssItem[] {
   for (const [, entry] of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
     const title = field(entry, "title");
     const links = [...entry.matchAll(/<link\b([^>]*)\/?>/gi)].map(([, attrs]) => attrs);
-    const link = links.find((a) => !/\brel="/.test(a) || /\brel="alternate"/.test(a))?.match(/\bhref="([^"]*)"/)?.[1];
+    const link = attr(links.find((a) => (attr(a, "rel") ?? "alternate") === "alternate") ?? "", "href");
     if (!title || !link) continue;
     items.push({
       title: plainText(title.text),
@@ -89,10 +92,13 @@ export function parseAtom(xml: string): RssItem[] {
   return items;
 }
 
+/** A document's first element, past the XML declaration, comments and doctype. */
+const rootElement = (xml: string) => xml.replace(/^(?:\s+|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>)*/i, "").match(/^<([\w:-]+)/)?.[1].toLowerCase();
+
 /** A feed's items, whether it is RSS or Atom. */
 export function parseFeed(xml: string): RssItem[] {
-  return /<feed\b/i.test(xml) ? parseAtom(xml) : parseRss(xml);
+  return rootElement(xml) === "feed" ? parseAtom(xml) : parseRss(xml);
 }
 
-/** Whether a response looks like a feed at all, rather than, say, a bot check's web page. */
-export const isFeed = (text: string) => /<(rss|feed|rdf:RDF)\b/i.test(text);
+/** Whether a response is a feed at all, rather than, say, a bot check's web page. */
+export const isFeed = (text: string) => ["rss", "feed", "rdf:rdf"].includes(rootElement(text) ?? "");

@@ -280,6 +280,13 @@ describe("a source failing", () => {
     ]);
   });
 
+  it("takes an item's relative link as relative to its feed", async () => {
+    const feed = newsSources.outletFeed("/blog/feed.xml", [{ ...FINE, url: "/posts/ai-act-fine" }], "atom");
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: [{ name: "Blog", url: feed }] }, "tech@example.com");
+    await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
+    expect((await items()).map((i) => i.url)).toEqual(["https://feeds.test/posts/ai-act-fine"]);
+  });
+
   it("asks no feed when none is set", async () => {
     await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: [] }, "tech@example.com");
     const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
@@ -302,7 +309,7 @@ describe("a source failing", () => {
         ok: true,
         found: 1,
         relevant: 1,
-        problems: ["Erroring answered HTTP 503: Service Unavailable", "Guarded did not answer with a feed", "Gone could not be reached"],
+        problems: ["Erroring answered HTTP 503", "Guarded did not answer with a feed", "Gone could not be reached"],
       },
     ]);
     const [row] = await db.select().from(newsRadarRuns);
@@ -310,17 +317,22 @@ describe("a source failing", () => {
 
     await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: feeds.slice(1) }, "tech@example.com");
     const failed = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
-    expect(failed.sources).toEqual([{ source: "outlet_feeds", ok: false, error: "Erroring answered HTTP 503: Service Unavailable" }]);
+    expect(failed.sources).toEqual([
+      { source: "outlet_feeds", ok: false, error: "every feed failed: Erroring answered HTTP 503; Guarded did not answer with a feed; Gone could not be reached" },
+    ]);
   });
 
   it("keeps the feeds that answered in time", async () => {
     const feeds = [
       { name: "Quick", url: newsSources.outletFeed("/quick.xml", [FINE]) },
+      { name: "Refusing", url: newsSources.failFeed("/refusing.xml", "http") },
       { name: "Stuck", url: newsSources.failFeed("/stuck.xml", "hang") },
     ];
     await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds }, "tech@example.com");
     const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait, budgetMs: 100 });
-    expect(result.sources).toEqual([{ source: "outlet_feeds", ok: true, found: 1, relevant: 1, problems: ["Stuck did not answer in time"] }]);
+    expect(result.sources).toEqual([
+      { source: "outlet_feeds", ok: true, found: 1, relevant: 1, problems: ["Refusing answered HTTP 503", "Stuck did not answer in time"] },
+    ]);
   });
 
   it("says in seconds or minutes how long a source had", async () => {
@@ -340,7 +352,7 @@ describe("a source failing", () => {
     expect(result.sources.find((s) => s.source === "outlet_feeds")).toEqual({
       source: "outlet_feeds",
       ok: false,
-      error: `${DEFAULT_SETTINGS.feeds[0].name} answered HTTP 503: Service Unavailable`,
+      error: expect.stringMatching(new RegExp(`^every feed failed: ${DEFAULT_SETTINGS.feeds[0].name} answered HTTP 503; `)),
     });
     expect(result.sources.find((s) => s.source === "openalex")).toEqual({ source: "openalex", ok: false, error: "could not be reached" });
   });
