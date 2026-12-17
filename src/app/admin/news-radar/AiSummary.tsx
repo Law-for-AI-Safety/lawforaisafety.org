@@ -1,4 +1,4 @@
-import { AI_SUMMARY_FOOTER, AI_SUMMARY_LABEL, AI_SUMMARY_NOTE } from "@/news-radar/briefing-email";
+import { AI_SUMMARY_LABEL } from "@/news-radar/briefing-email";
 import type { BriefingLink, StoredBriefing } from "@/news-radar/briefing-types";
 import { formatDay } from "@/news-radar/view";
 
@@ -16,7 +16,8 @@ export default function AiSummary({ briefing, sentAt }: { briefing: StoredBriefi
     <section aria-label={AI_SUMMARY_LABEL} className="flex flex-col gap-2 rounded-sm border border-brand-black/15 p-4">
       <h2 className="text-xl text-brand-black">{AI_SUMMARY_LABEL}</h2>
       <p className="text-sm text-brand-black/70">
-        {AI_SUMMARY_NOTE} From the weekly email of {formatDay(sentAt)}.
+        From the weekly email of {formatDay(sentAt)}: drafted by AI (Claude), without review, from the items in that email and
+        any older ones the team marked Useful.
       </p>
       <p className="text-brand-black">
         <strong>Bottom line.</strong> {briefing.bottomLine}
@@ -54,7 +55,7 @@ export default function AiSummary({ briefing, sentAt }: { briefing: StoredBriefi
           </ul>
         </>
       )}
-      <p className="text-sm text-brand-black/70">{AI_SUMMARY_FOOTER}</p>
+      <p className="text-sm text-brand-black/70">Check the sources before relying on it.</p>
     </section>
   );
 }

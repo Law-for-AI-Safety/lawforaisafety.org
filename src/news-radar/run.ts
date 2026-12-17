@@ -1,7 +1,7 @@
 import { isProductionDeploy } from "@/lib/deploy-context";
 import { sendNewsRadarDigestEmail } from "@/lib/email";
 import { EMAIL_SENT, finishRun, getNewsRadarSettings, recordFound, runDigest, startRun, type FoundItem } from "@/lib/news-radar-store";
-import { BRIEFING_TIMEOUT_MS, makeBriefing, type BriefingResult } from "./briefing";
+import { makeBriefing } from "./briefing";
 import type { StoredBriefing } from "./briefing-types";
 import { DIGEST_CAP, digestEmail } from "./digest";
 import { normaliseUrl, storyKey, titleKey } from "./normalise";
@@ -26,9 +26,6 @@ export const LOOKBACK_DAYS = 7;
 
 /** The background function's time (Netlify stops it at 15 minutes), less a margin to send the email and record the run. */
 export const RUN_TIME_LIMIT_MS = 14 * 60_000;
-
-/** The AI Summary is not tried with less of the run's time left than this. */
-export const BRIEFING_MIN_MS = 30_000;
 
 /** Time each source has before its requests are abandoned. */
 export const SOURCE_BUDGET_MS = 60_000;
@@ -191,13 +188,9 @@ async function sendDigest(runId: string, settings: NewsRadarSettings, sources: S
   const { fresh, seenBefore, useful } = await runDigest(runId, now);
   const top = fresh.slice(0, DIGEST_CAP);
   const picked = [...top, ...fresh.filter((item) => item.state === "useful" && !top.includes(item)), ...useful];
-  // Whatever the sources left of the run's time, split between the call and its one retry, so
-  // the email always goes out before Netlify stops the function.
-  const left = deadline - Date.now();
-  const made: BriefingResult | null =
-    left < BRIEFING_MIN_MS
-      ? { ok: false, reason: "the sources left too little of the run's time to make it" }
-      : await makeBriefing(picked, now, { timeoutMs: Math.min(BRIEFING_TIMEOUT_MS, Math.floor(left / 2)) });
+  // Only in what the sources left of the run's time, so the email always goes out before
+  // Netlify stops the function.
+  const made = await makeBriefing(picked, now, { deadline });
   const outcome = { aiSummary: made?.ok ? made.briefing : null, aiSummaryError: made && !made.ok ? made.reason : null };
   const summary = made === null ? null : made.ok ? made.briefing : "failed";
   const { subject, bodyHtml } = digestEmail({ fresh, seenBefore, topics: settings.topics, failures: sources.filter((s) => !s.ok), now, summary });
