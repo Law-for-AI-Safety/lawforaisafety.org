@@ -35,6 +35,7 @@ export default async function NewsRadarSettingsPage() {
       <SettingsForm
         initial={{
           topics: settings.topics,
+          feeds: settings.feeds,
           trustedOutlets: settings.trustedOutlets,
           recipient: settings.recipient ?? "",
         }}

@@ -1,0 +1,1 @@
+ALTER TABLE "news_radar_settings" ADD COLUMN "feeds" jsonb;

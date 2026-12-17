@@ -1,5 +1,5 @@
 import { keywordScorer, matchTopics, type Scorer } from "./score";
-import type { Candidate, NewsRadarSettings } from "./types";
+import type { Candidate, ItemKind, NewsRadarSettings } from "./types";
 
 /**
  * What the News radar API (/api/admin/news-radar) hands an agent tuning the radar: stored items with
@@ -17,7 +17,7 @@ export type StoredItem = {
   title: string;
   outlet: string;
   snippet: string;
-  kind: "news" | "paper";
+  kind: ItemKind;
   publishedAt: Date | null;
   firstSeenAt: Date;
   sources: string[];

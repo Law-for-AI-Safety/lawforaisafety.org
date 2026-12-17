@@ -260,6 +260,13 @@
       "when": 1795824281472,
       "tag": "20261128000441_news_radar_run_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797538175869,
+      "tag": "20261217200935_news_radar_feeds",
+      "breakpoints": true
     }
   ]
 }

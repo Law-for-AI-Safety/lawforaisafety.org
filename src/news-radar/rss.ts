@@ -1,6 +1,6 @@
 /**
- * Just enough RSS 2.0 reading for the feeds the radar uses (Google News, the Commission's
- * digital-strategy news). No XML library: the feeds are flat, and each field is read from its
+ * Just enough RSS 2.0 and Atom reading for the feeds the radar uses (Google News, the
+ * Commission's digital-strategy news, the outlet feeds in the settings). No XML library: the feeds are flat, and each field is read from its
  * own element, so an odd item is skipped rather than failing the whole feed.
  */
 
@@ -60,3 +60,39 @@ export function parseRss(xml: string): RssItem[] {
   }
   return items;
 }
+
+const date = (text: string | undefined) => {
+  const parsed = text ? new Date(text.trim()) : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+};
+
+/**
+ * Atom entries as RSS items: the `alternate` link (or the only one), when it was published (or
+ * else last updated), and its summary (or else its content).
+ */
+export function parseAtom(xml: string): RssItem[] {
+  const items: RssItem[] = [];
+  for (const [, entry] of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
+    const title = field(entry, "title");
+    const links = [...entry.matchAll(/<link\b([^>]*)\/?>/gi)].map(([, attrs]) => attrs);
+    const link = links.find((a) => !/\brel="/.test(a) || /\brel="alternate"/.test(a))?.match(/\bhref="([^"]*)"/)?.[1];
+    if (!title || !link) continue;
+    items.push({
+      title: plainText(title.text),
+      link: decodeEntities(link).trim(),
+      pubDate: date(field(entry, "published")?.text ?? field(entry, "updated")?.text),
+      description: plainText(field(entry, "summary")?.text ?? field(entry, "content")?.text ?? ""),
+      source: "",
+      sourceUrl: "",
+    });
+  }
+  return items;
+}
+
+/** A feed's items, whether it is RSS or Atom. */
+export function parseFeed(xml: string): RssItem[] {
+  return /<feed\b/i.test(xml) ? parseAtom(xml) : parseRss(xml);
+}
+
+/** Whether a response looks like a feed at all, rather than, say, a bot check's web page. */
+export const isFeed = (text: string) => /<(rss|feed|rdf:RDF)\b/i.test(text);

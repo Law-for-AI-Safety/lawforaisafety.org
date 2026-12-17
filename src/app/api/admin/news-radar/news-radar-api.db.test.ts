@@ -122,30 +122,33 @@ describe("GET /items", () => {
 });
 
 describe("/settings", () => {
-  it("gives the topics and outlets but not the recipient", async () => {
+  it("gives the topics, feeds and outlets but not the recipient", async () => {
     await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, recipient: "team@example.com" }, "admin@example.com");
     const body = await (await getSettings(send("GET", "/settings"))).json();
     expect(body.topics).toEqual(DEFAULT_SETTINGS.topics);
+    expect(body.feeds).toEqual(DEFAULT_SETTINGS.feeds);
     expect(body.trustedOutlets).toEqual(DEFAULT_SETTINGS.trustedOutlets);
     expect(JSON.stringify(body)).not.toContain("team@example.com");
     expect(body).not.toHaveProperty("recipient");
   });
 
-  it("replaces the topics and outlets, keeps the recipient, and audits the change as the agent", async () => {
-    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, recipient: "team@example.com" }, "admin@example.com");
+  it("replaces the topics and outlets, keeps the feeds and recipient, and audits the change as the agent", async () => {
+    const feeds = [{ name: "EDRi", url: "https://edri.org/feed/" }];
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds, recipient: "team@example.com" }, "admin@example.com");
     const { updatedAt } = await (await getSettings(send("GET", "/settings"))).json();
     vi.setSystemTime(new Date("2026-11-27T13:00:00Z"));
     const topics = [{ name: "Only topic", queries: ["q"], include: ["lawsuit"] }];
-    const response = await putSettings(send("PUT", "/settings", { topics, trustedOutlets: ["Reuters"], updatedAt }));
+    const response = await putSettings(send("PUT", "/settings", { topics, feeds: [], trustedOutlets: ["Reuters"], updatedAt }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       topics: [{ ...topics[0], id: "only-topic", require: [], exclude: [] }],
+      feeds,
       trustedOutlets: ["Reuters"],
       updatedAt: "2026-11-27T13:00:00.000Z",
     });
 
     const saved = await getNewsRadarSettings();
-    expect(saved).toMatchObject({ topics: [{ id: "only-topic" }], trustedOutlets: ["Reuters"], recipient: "team@example.com", updatedBy: "news-radar@api" });
+    expect(saved).toMatchObject({ topics: [{ id: "only-topic" }], feeds, trustedOutlets: ["Reuters"], recipient: "team@example.com", updatedBy: "news-radar@api" });
     const audit = await db.select().from(adminAuditLog);
     expect(audit).toEqual([expect.objectContaining({ actorEmail: "news-radar@api", action: "news_radar_settings", detail: { topics: ["only-topic"], recipientChanged: false } })]);
   });

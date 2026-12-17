@@ -66,7 +66,9 @@ export function runSummary(
     when: run.finishedAt ? `${formatTime(run.startedAt)} (${how})` : running ? `Running since ${formatTime(run.startedAt)} (${how})` : `${formatTime(run.startedAt)} (${how})`,
     running,
     sources: run.sources.flatMap((s) => (s.ok ? [`${SOURCE_LABELS[s.source] ?? s.source}: ${s.found} found, ${s.relevant} relevant`] : [])),
-    failures: run.sources.flatMap((s) => (s.ok ? [] : [`${SOURCE_LABELS[s.source] ?? s.source} failed this week: ${s.error}`])),
+    failures: run.sources.flatMap((s) =>
+      s.ok ? (s.problems ?? []).map((p) => `${SOURCE_LABELS[s.source] ?? s.source}: ${p}`) : [`${SOURCE_LABELS[s.source] ?? s.source} failed this week: ${s.error}`],
+    ),
     counts: `${run.newCount} new, ${run.seenCount} seen before`,
     email: run.email,
     error: stopped ? "it stopped without finishing. The news-radar-run function's log on Netlify says why." : run.error,

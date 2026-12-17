@@ -43,8 +43,8 @@ export async function triageItem(itemId: unknown, newState: unknown, copyIds: un
 /**
  * Starts a run by hand. With `sendDigest`, it also emails the summary to the recipient in the
  * settings at the end, as the weekly run does (and, like it, only from the production site), so
- * the email can be tried without waiting for Monday. One run at a time, as two would share GDELT's
- * request limit.
+ * the email can be tried without waiting for Monday. One run at a time, as two would
+ * double the load on each source.
  */
 export async function runNow(sendDigest: unknown = false): Promise<{ ok: true; finished: boolean } | Refusal> {
   const session = await getAdminSession();

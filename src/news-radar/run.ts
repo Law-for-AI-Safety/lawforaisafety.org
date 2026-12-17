@@ -22,7 +22,7 @@ import type { NewsRadarSettings, SourceAdapter, SourceOutcome } from "./types";
 /** How far back each run looks: a week, so weekly runs overlap at their edges. */
 export const LOOKBACK_DAYS = 7;
 
-/** Time a source has before its requests are abandoned, unless it asks for longer (SourceAdapter.budgetMs). */
+/** Time each source has before its requests are abandoned. */
 export const SOURCE_BUDGET_MS = 60_000;
 
 export type RunOptions = {
@@ -86,8 +86,17 @@ async function askSource(
   // Waits end early when the source runs out of time, so a throttled source never holds up the run.
   const sleepUntilAborted = (ms: number) =>
     Promise.race([sleep(ms), new Promise<void>((resolve) => controller.signal.addEventListener("abort", () => resolve()))]);
+  const problems: string[] = [];
   try {
-    const candidates = await source.fetch({ topics: settings.topics, now, days: LOOKBACK_DAYS, signal: controller.signal, sleep: sleepUntilAborted });
+    const candidates = await source.fetch({
+      topics: settings.topics,
+      feeds: settings.feeds,
+      now,
+      days: LOOKBACK_DAYS,
+      signal: controller.signal,
+      sleep: sleepUntilAborted,
+      report: (problem) => problems.push(clean(problem).slice(0, 300)),
+    });
     const found = candidates.flatMap((candidate): FoundItem[] => {
       const scored = scorer(candidate, settings.topics, settings.trustedOutlets);
       if (!scored) return [];
@@ -108,7 +117,8 @@ async function askSource(
         },
       ];
     });
-    return { outcome: { source: source.id, ok: true, found: candidates.length, relevant: found.length }, found };
+    const outcome: SourceOutcome = { source: source.id, ok: true, found: candidates.length, relevant: found.length };
+    return { outcome: problems.length > 0 ? { ...outcome, problems } : outcome, found };
   } catch (err) {
     console.error(`[news-radar] ${source.label} failed`, err);
     return { outcome: { source: source.id, ok: false, error: reason(err, controller.signal, budgetMs) }, found: [] };
@@ -180,7 +190,7 @@ export async function runNewsRadar(options: RunOptions): Promise<RunResult> {
     const settings = await getNewsRadarSettings();
     const asked = await Promise.all(
       (options.sources ?? SOURCES).map((source) =>
-        askSource(source, settings, now, options.scorer ?? keywordScorer, options.sleep ?? defaultSleep, options.budgetMs ?? source.budgetMs ?? SOURCE_BUDGET_MS),
+        askSource(source, settings, now, options.scorer ?? keywordScorer, options.sleep ?? defaultSleep, options.budgetMs ?? SOURCE_BUDGET_MS),
       ),
     );
     sources = asked.map((a) => a.outcome);

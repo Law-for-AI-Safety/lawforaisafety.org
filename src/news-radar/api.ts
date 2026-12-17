@@ -53,13 +53,14 @@ const withDefaults = (t: unknown) =>
 /**
  * Topics and trusted outlets from a request body, checked as the settings form checks them. The
  * recipient cannot be sent this way: only a technical admin, signed in, may change it. Other
- * fields (`updatedAt`, `since`) are the caller's to read.
+ * fields (`updatedAt`, `since`, and `feeds`, which settings get returns but only the settings page
+ * changes) are the caller's to read.
  */
 export function parseTuning(body: Record<string, unknown> | null): Parsed<{ tuning: Tuning }> {
   if (body === null) return { ok: false, problem: "The body must be a JSON object." };
   if ("recipient" in body) return { ok: false, problem: "The recipient cannot be changed through the API." };
   const { topics, trustedOutlets } = body;
-  const parsed = parseSettings({ topics: Array.isArray(topics) ? topics.map(withDefaults) : topics, trustedOutlets, recipient: null });
+  const parsed = parseSettings({ topics: Array.isArray(topics) ? topics.map(withDefaults) : topics, feeds: [], trustedOutlets, recipient: null });
   if (!parsed.ok) return parsed;
   return { ok: true, tuning: { topics: parsed.settings.topics, trustedOutlets: parsed.settings.trustedOutlets } };
 }

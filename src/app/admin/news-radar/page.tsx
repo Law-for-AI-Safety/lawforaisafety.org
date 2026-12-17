@@ -6,12 +6,15 @@ import { getNewsRadarSettings, latestRuns, listItems, type ItemState } from "@/l
 import { listNewsletters } from "@/lib/newsletter-store";
 import { safeHref } from "@/news-radar/digest";
 import { entryHref, linkedHrefs } from "@/news-radar/newsletter";
-import { SOURCES, SOURCE_LABELS } from "@/news-radar/sources";
+import { SOURCE_LABELS } from "@/news-radar/sources";
 import { matchedKeywords } from "@/news-radar/tuning";
-import type { SourceId } from "@/news-radar/types";
+import type { ItemKind, RetiredSourceId, SourceId } from "@/news-radar/types";
 import { formatDay, groupByWeek, isSeenBefore, runSummary } from "@/news-radar/view";
 import ItemActions from "./ItemActions";
 import RunNowButton from "./RunNowButton";
+
+/** What an item is, said next to its outlet when it is not reporting. */
+const KIND_LABELS: Record<ItemKind, string | null> = { news: null, paper: "Journal article or preprint", case_law: "Court document" };
 
 export const metadata: Metadata = {
   title: "LAIS - News radar",
@@ -45,7 +48,7 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
   const topicNames = new Map(settings.topics.map((t) => [t.id, t.name]));
   const filter = {
     topic: search.topic && topicNames.has(search.topic) ? search.topic : undefined,
-    source: SOURCES.some((s) => s.id === search.source) ? (search.source as SourceId) : undefined,
+    source: search.source && Object.hasOwn(SOURCE_LABELS, search.source) ? (search.source as SourceId | RetiredSourceId) : undefined,
     state: STATES.some((s) => s.value === search.state) ? (search.state as ItemState) : undefined,
   };
   const [items, runs, newsletters] = await Promise.all([listItems(filter), latestRuns(1), listNewsletters()]);
@@ -114,9 +117,9 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
           Source
           <select name="source" defaultValue={filter.source ?? ""} className={selectClass}>
             <option value="">All sources</option>
-            {SOURCES.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
+            {Object.entries(SOURCE_LABELS).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
               </option>
             ))}
           </select>
@@ -163,12 +166,12 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
                       </span>
                     </div>
                     <span className="text-sm text-brand-black/70">
-                      {[item.outlet, item.publishedAt ? formatDay(item.publishedAt) : null, item.kind === "paper" ? "Journal article or preprint" : null]
+                      {[item.outlet, item.publishedAt ? formatDay(item.publishedAt) : null, KIND_LABELS[item.kind]]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
                     <span className="text-sm text-brand-black/60">
-                      {item.topics.map((t) => topicNames.get(t) ?? t).join(", ")} · via {item.sources.map((s) => SOURCE_LABELS[s as SourceId] ?? s).join(", ")}
+                      {item.topics.map((t) => topicNames.get(t) ?? t).join(", ")} · via {item.sources.map((s) => SOURCE_LABELS[s as SourceId | RetiredSourceId] ?? s).join(", ")}
                     </span>
                     <span className="text-sm text-brand-black/60">
                       {keywords.length > 0 ? `Matched: ${keywords.join(", ")}` : "Matches no topic under the current settings"}

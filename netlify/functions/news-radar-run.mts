@@ -1,6 +1,6 @@
 /**
- * Netlify background function: runs one News radar run, which can take minutes (GDELT turns
- * requests away when busy). Netlify answers the caller 202 at once and gives this up to 15
+ * Netlify background function: runs one News radar run, which can take as long as
+ * a source may (SOURCE_BUDGET_MS). Netlify answers the caller 202 at once and gives this up to 15
  * minutes. Started by startNewsRadarRun (src/news-radar/start.ts), for the weekly run and for
  * "Run now", which posts the run's id with the shared CRON_SECRET; the work itself is
  * handleRunRequest, next to the code it depends on.

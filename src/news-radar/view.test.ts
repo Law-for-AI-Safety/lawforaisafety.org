@@ -42,6 +42,7 @@ describe("runSummary", () => {
     finishedAt: new Date("2026-11-30T06:00:20Z"),
     sources: [
       { source: "google_news", ok: true, found: 40, relevant: 12 },
+      { source: "outlet_feeds", ok: true, found: 5, relevant: 1, problems: ["Lawfare answered HTTP 403"] },
       { source: "gdelt", ok: false, error: "GDELT answered 429" },
     ],
     newCount: 9,
@@ -55,8 +56,8 @@ describe("runSummary", () => {
     expect(runSummary(run({}))).toEqual({
       when: "Mon 30 Nov, 06:00 UTC (weekly run)",
       running: false,
-      sources: ["Google News: 40 found, 12 relevant"],
-      failures: ["GDELT failed this week: GDELT answered 429"],
+      sources: ["Google News: 40 found, 12 relevant", "Outlet feeds: 5 found, 1 relevant"],
+      failures: ["Outlet feeds: Lawfare answered HTTP 403", "GDELT failed this week: GDELT answered 429"],
       counts: "9 new, 3 seen before",
       email: "Sent to group@example.org.",
       error: null,

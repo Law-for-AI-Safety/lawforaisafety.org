@@ -466,7 +466,7 @@ function newsRadarPreview() {
     ],
     seenBefore: 4,
     topics: DEFAULT_SETTINGS.topics,
-    failures: [{ source: "gdelt", ok: false, error: "GDELT answered 429" }],
+    failures: [{ source: "outlet_feeds", ok: false, error: "Lawfare answered HTTP 503" }],
     now,
   });
 }
