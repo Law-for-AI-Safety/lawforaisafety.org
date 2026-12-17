@@ -16,7 +16,10 @@ import { CONFIDENCES, LIKELIHOODS, type BriefingEntry, type BriefingLink, type B
 
 export const BRIEFING_MODEL = "claude-opus-5-5";
 
-/** How long one attempt may take. The SDK tries once more after a timeout or a 5xx (BRIEFING_RETRIES). */
+/**
+ * How long one attempt may take, at most: run.ts gives less when the run has less time left. The
+ * SDK tries once more after a timeout or a 5xx (BRIEFING_RETRIES).
+ */
 export const BRIEFING_TIMEOUT_MS = 150_000;
 const BRIEFING_RETRIES = 1;
 
@@ -167,9 +170,9 @@ export async function makeBriefing(
   const given = items.filter((item) => item.state !== "dismissed").slice(0, BRIEFING_MAX_ITEMS);
   if (given.length === 0) return null;
 
-  const client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: BRIEFING_RETRIES });
-  const format = betaZodOutputFormat(Output);
   try {
+    const client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: BRIEFING_RETRIES });
+    const format = betaZodOutputFormat(Output);
     // `create` rather than `parse`, so the stop reason is read before the text is parsed.
     const response = await client.beta.messages.create({
       model: BRIEFING_MODEL,

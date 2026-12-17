@@ -7,8 +7,8 @@ import type { BriefingLink, StoredBriefing } from "./briefing-types";
  */
 
 export const AI_SUMMARY_LABEL = "AI Summary";
-export const AI_SUMMARY_NOTE = "Drafted by AI (Claude) from the items listed below, without review.";
-export const AI_SUMMARY_FOOTER = "AI Summary: drafted by Claude from the items below; check the sources before relying on it.";
+export const AI_SUMMARY_NOTE = "Drafted by AI (Claude), without review, from the items listed below and any older ones the team marked Useful.";
+export const AI_SUMMARY_FOOTER = "AI Summary: drafted by Claude from the items below and those marked Useful; check the sources before relying on it.";
 export const AI_SUMMARY_FAILED = "The AI Summary could not be made this week; the items are below as usual.";
 
 const p = (html: string, style = "") => `<p style="margin:0 0 8px;${style}">${html}</p>`;

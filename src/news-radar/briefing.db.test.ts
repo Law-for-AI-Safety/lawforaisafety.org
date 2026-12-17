@@ -77,12 +77,12 @@ describe("the AI Summary", { timeout: 20_000 }, () => {
     const summaryAt = email.html.indexOf(">AI Summary</p>");
     expect(summaryAt).toBeGreaterThan(-1);
     expect(summaryAt).toBeLessThan(email.html.indexOf("2 new items this week"));
-    expect(email.html).toContain("Drafted by AI (Claude) from the items listed below, without review.");
+    expect(email.html).toContain("Drafted by AI (Claude), without review, from the items listed below and any older ones the team marked Useful.");
     expect(email.html).toContain("A first AI Act fine is the main development this week.");
     expect(email.html).toContain("1. First AI Act fine issued");
     expect(email.html).toContain("2. Families sue chatbot maker");
     expect(email.html).not.toContain("Invented story");
-    expect(email.html).toContain("AI Summary: drafted by Claude from the items below; check the sources before relying on it.");
+    expect(email.html).toContain("AI Summary: drafted by Claude from the items below and those marked Useful; check the sources before relying on it.");
 
     const row = await runRow();
     expect(row.aiSummaryError).toBeNull();
@@ -128,6 +128,14 @@ describe("the AI Summary", { timeout: 20_000 }, () => {
     const row = await runRow();
     expect(row.aiSummary).toBeNull();
     expect(row.aiSummaryError).toBe("the Anthropic API answered 500: Overloaded");
+  });
+
+  it("is not tried when the sources left too little of the run's time, and the email still goes out", async () => {
+    newsSources.googleNews(FINE, "AI Act");
+    expect((await runNewsRadar({ trigger: "schedule", now: MONDAY, sleep: async () => {}, timeLimitMs: 10_000 })).email).toBe(EMAIL_SENT);
+    expect(anthropic.requests).toEqual([]);
+    expect(emails.to(GROUP)[0].html).toContain("The AI Summary could not be made this week");
+    expect((await runRow()).aiSummaryError).toBe("the sources left too little of the run's time to make it");
   });
 
   it("records a refusal, and the email still goes out", async () => {

@@ -77,11 +77,11 @@ export function runSummary(
   };
 }
 
-/** What became of the run's AI Summary: what it cost, or why it was not made. */
+/** What became of the run's AI Summary: roughly what it cost (list prices, by the model that answered), or why it was not made. */
 function aiSummaryLine(run: Pick<NewsRadarRun, "aiSummary" | "aiSummaryError">): string | null {
   if (run.aiSummaryError) return `not made: ${run.aiSummaryError}`;
   const made = run.aiSummary;
   if (!made) return null;
   const { inputTokens, outputTokens, costUsd } = made.usage;
-  return `made by ${made.model} from ${made.itemCount} items, ${inputTokens} tokens in and ${outputTokens} out, about $${costUsd.toFixed(2)}`;
+  return `made by ${made.model} from ${made.itemCount} items, ${inputTokens} tokens in and ${outputTokens} out, an estimated $${costUsd.toFixed(2)}`;
 }
