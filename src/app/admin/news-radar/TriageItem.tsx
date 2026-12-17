@@ -43,6 +43,12 @@ export default function TriageItem({
 }) {
   const moved = useStoryMoved();
   const [saved, setSaved] = useState(state);
+  // Read again from the server (the page refreshes while a run is going): take its state.
+  const [read, setRead] = useState(state);
+  if (state !== read) {
+    setRead(state);
+    setSaved(state);
+  }
   const [shown, show] = useOptimistic(saved);
   const [pending, startTransition] = useTransition();
   const [problem, setProblem] = useState<string | null>(null);

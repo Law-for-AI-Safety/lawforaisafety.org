@@ -513,6 +513,22 @@ describe("the items page", () => {
     await waitFor(async () => expect((await itemRow("Item 3")).state).toBe("new"));
   });
 
+  it("takes the server's states and counts when the page refreshes in place, as it does while a run is going", async () => {
+    await seedRun(MONDAY, [found(1), found(2)]);
+    await signInAs("admin");
+    const { rerender } = render(await page({ state: "all" }));
+    expect(screen.getByRole("link", { name: "To triage (2)" })).toBeInTheDocument();
+    // Another admin marks one useful, and a run finds another item.
+    await triageItem((await itemRow("Item 1")).id, "useful");
+    await seedRun(NEXT_MONDAY, [found(3)]);
+    rerender(await page({ state: "all" }));
+    expect(screen.getByRole("link", { name: "To triage (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Useful (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All (3)" })).toBeInTheDocument();
+    const one = within(screen.getByRole("link", { name: "Item 1" }).closest("li")!);
+    expect(one.getByRole("button", { name: "Useful" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows the sidebar link to every admin, with this week's untriaged count", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));

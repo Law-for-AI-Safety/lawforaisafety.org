@@ -17,6 +17,12 @@ const CountsContext = createContext<{ counts: StoryCounts | null; moved: Moved }
 /** Holds the counts, so an item triaged below moves its story from one tab's count to another's. */
 export function TriageCounts({ initial, children }: { initial: StoryCounts; children: React.ReactNode }) {
   const [counts, setCounts] = useState(initial);
+  // Counted again by the server (the page refreshes while a run is going): take its counts.
+  const [counted, setCounted] = useState(initial);
+  if (initial !== counted) {
+    setCounted(initial);
+    setCounts(initial);
+  }
   const moved = useCallback<Moved>((from, to) => setCounts((c) => ({ ...c, [from]: c[from] - 1, [to]: c[to] + 1 })), []);
   const value = useMemo(() => ({ counts, moved }), [counts, moved]);
   return <CountsContext value={value}>{children}</CountsContext>;
