@@ -8,6 +8,7 @@ import { oauthProviders } from "./fakes/oauth";
 import { slack } from "./fakes/slack";
 import { indexNow } from "./fakes/indexnow";
 import { newsSources } from "./fakes/news-sources";
+import { anthropic } from "./fakes/anthropic";
 import { netlifyFunctions } from "./fakes/netlify-functions";
 import { dataCache } from "./next-cache";
 import { afterTasks } from "./next-after";
@@ -31,6 +32,8 @@ Object.assign(process.env, {
 });
 delete process.env.DEPLOY_CONTEXT;
 delete process.env.DEPLOY_ORIGIN;
+// The News radar's AI Summary is only made once a test sets a key (`vi.stubEnv("ANTHROPIC_API_KEY", ANTHROPIC_API_KEY)`).
+delete process.env.ANTHROPIC_API_KEY;
 // IndexNow pings only go out once a test sets a key (`vi.stubEnv("INDEXNOW_KEY", INDEXNOW_KEY)`).
 delete process.env.INDEXNOW_KEY;
 // Publishing is not set up unless a test points it at the fake GitHub (`githubEnv()`).
@@ -65,6 +68,7 @@ beforeEach(() => {
   slack.reset();
   indexNow.reset();
   newsSources.reset();
+  anthropic.reset();
   netlifyFunctions.reset();
   afterTasks.reset();
 });

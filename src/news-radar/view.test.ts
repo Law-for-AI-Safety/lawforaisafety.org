@@ -49,6 +49,8 @@ describe("runSummary", () => {
     seenCount: 3,
     email: "Sent to group@example.org.",
     error: null,
+    aiSummary: null,
+    aiSummaryError: null,
     ...over,
   });
 
@@ -61,7 +63,15 @@ describe("runSummary", () => {
       counts: "9 new, 3 seen before",
       email: "Sent to group@example.org.",
       error: null,
+      aiSummary: null,
     });
+  });
+
+  it("says what the AI Summary cost, or why it was not made", () => {
+    const usage = { inputTokens: 4000, outputTokens: 3000, costUsd: 0.076 };
+    const briefing = { enough: true, bottomLine: "", entries: [], watch: [], itemCount: 23, model: "claude-opus-5-5", usage };
+    expect(runSummary(run({ aiSummary: briefing })).aiSummary).toBe("made by claude-opus-5-5 from 23 items, 4000 tokens in and 3000 out, about $0.08");
+    expect(runSummary(run({ aiSummaryError: "Claude declined to write it" })).aiSummary).toBe("not made: Claude declined to write it");
   });
 
   it("says who ran it by hand, and that it is still running", () => {

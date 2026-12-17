@@ -2,6 +2,7 @@ import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne,
 import { db } from "@/lib/db";
 import { newsRadarItems, newsRadarRuns, newsRadarSettings } from "@/drizzle/schema";
 import { DEFAULT_SETTINGS } from "@/news-radar/defaults";
+import type { StoredBriefing } from "@/news-radar/briefing-types";
 import type { ItemKind, NewsRadarSettings, RetiredSourceId, SourceId, SourceOutcome } from "@/news-radar/types";
 
 /**
@@ -83,7 +84,15 @@ export async function startRun(trigger: NewsRadarRun["trigger"], triggeredBy: st
 
 export async function finishRun(
   id: string,
-  result: { sources: SourceOutcome[]; newCount: number; seenCount: number; email: string | null; error?: string | null },
+  result: {
+    sources: SourceOutcome[];
+    newCount: number;
+    seenCount: number;
+    email: string | null;
+    error?: string | null;
+    aiSummary?: StoredBriefing | null;
+    aiSummaryError?: string | null;
+  },
 ): Promise<void> {
   await db
     .update(newsRadarRuns)
@@ -281,9 +290,10 @@ async function previousScheduledStart(runId: string, startedAt: Date): Promise<D
 /**
  * The weekly summary's items: everything first seen since the last weekly run, best first
  * (including what a run by hand found in between, which this week's run then saw again), and how
- * many older items this run found again. Dismissed items are left out of both.
+ * many older items this run found again. Dismissed items are left out of both. `useful` is the
+ * older items someone marked Useful since then, for the AI Summary.
  */
-export async function runDigest(runId: string, startedAt: Date): Promise<{ fresh: NewsRadarItem[]; seenBefore: number }> {
+export async function runDigest(runId: string, startedAt: Date): Promise<{ fresh: NewsRadarItem[]; seenBefore: number; useful: NewsRadarItem[] }> {
   const since = await previousScheduledStart(runId, startedAt);
   const fresh = await db
     .select()
@@ -294,7 +304,18 @@ export async function runDigest(runId: string, startedAt: Date): Promise<{ fresh
     .select({ n: count() })
     .from(newsRadarItems)
     .where(and(eq(newsRadarItems.lastRunId, runId), ne(newsRadarItems.state, "dismissed"), lte(newsRadarItems.firstSeenAt, since)));
-  return { fresh, seenBefore: again.n };
+  const useful = await db
+    .select()
+    .from(newsRadarItems)
+    .where(and(eq(newsRadarItems.state, "useful"), gt(newsRadarItems.triagedAt, since), lte(newsRadarItems.firstSeenAt, since)))
+    .orderBy(desc(newsRadarItems.triagedAt));
+  return { fresh, seenBefore: again.n, useful };
+}
+
+/** The most recent run with an AI Summary, for the admin page. */
+export async function latestBriefingRun(): Promise<NewsRadarRun | null> {
+  const [row] = await db.select().from(newsRadarRuns).where(isNotNull(newsRadarRuns.aiSummary)).orderBy(desc(newsRadarRuns.startedAt)).limit(1);
+  return row ?? null;
 }
 
 /** For the sidebar badge: items first seen in the last week that nobody has looked at yet. */

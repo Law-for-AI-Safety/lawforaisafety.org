@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { isProductionDeploy } from "@/lib/deploy-context";
 import { getAdminSession, isTechAdminEmail } from "@/lib/session";
-import { getNewsRadarSettings, latestRuns, listItems, type ItemState } from "@/lib/news-radar-store";
+import { getNewsRadarSettings, latestBriefingRun, latestRuns, listItems, type ItemState } from "@/lib/news-radar-store";
 import { listNewsletters } from "@/lib/newsletter-store";
 import { safeHref } from "@/news-radar/digest";
 import { entryHref, linkedHrefs } from "@/news-radar/newsletter";
@@ -10,6 +10,7 @@ import { SOURCE_LABELS } from "@/news-radar/sources";
 import { matchedKeywords } from "@/news-radar/tuning";
 import type { ItemKind, RetiredSourceId, SourceId } from "@/news-radar/types";
 import { formatDay, groupByWeek, isSeenBefore, runSummary } from "@/news-radar/view";
+import AiSummary from "./AiSummary";
 import ItemActions from "./ItemActions";
 import RunNowButton from "./RunNowButton";
 
@@ -51,7 +52,7 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
     source: search.source && Object.hasOwn(SOURCE_LABELS, search.source) ? (search.source as SourceId | RetiredSourceId) : undefined,
     state: STATES.some((s) => s.value === search.state) ? (search.state as ItemState) : undefined,
   };
-  const [items, runs, newsletters] = await Promise.all([listItems(filter), latestRuns(1), listNewsletters()]);
+  const [items, runs, newsletters, briefingRun] = await Promise.all([listItems(filter), latestRuns(1), listNewsletters(), latestBriefingRun()]);
   // Which items the subscriber newsletter already links to: issues Brevo has (sent or scheduled)
   // first, then drafts. One partway through its hand-over to Brevo counts as neither yet.
   const inNewsletter = new Map<string, string>();
@@ -89,6 +90,7 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
               </p>
             ))}
             {run.email && <p className="text-sm text-brand-black/70">Email: {run.email}</p>}
+            {run.aiSummary && <p className="text-sm text-brand-black/70">AI Summary: {run.aiSummary}</p>}
             {run.error && (
               <p role="status" className="text-sm text-brand-red">
                 The run failed: {run.error}
@@ -100,6 +102,8 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
         )}
         {isTechAdminEmail(session.email) && <RunNowButton running={run?.running ?? false} recipient={settings.recipient} production={isProductionDeploy()} />}
       </section>
+
+      {briefingRun?.aiSummary && <AiSummary briefing={briefingRun.aiSummary} sentAt={briefingRun.startedAt} />}
 
       <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter items">
         <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm text-brand-black/70">
