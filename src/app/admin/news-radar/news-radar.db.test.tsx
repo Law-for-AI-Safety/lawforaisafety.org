@@ -73,6 +73,27 @@ function onProduction() {
 
 const page = (search: Record<string, string> = {}) => NewsRadarPage({ searchParams: Promise.resolve(search) });
 
+/**
+ * Locks item `id`'s row from another connection until `release`, so triaging it waits meanwhile;
+ * with `thenDelete`, the row is deleted before it is let go. A test that fails first lets go after it.
+ */
+const holds = new Set<() => Promise<void>>();
+function holdRow(id: string, { thenDelete = false } = {}) {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const done = db.transaction(async (tx) => {
+    await tx.select().from(newsRadarItems).where(eq(newsRadarItems.id, id)).for("update");
+    locked();
+    await released;
+    if (thenDelete) await tx.delete(newsRadarItems).where(eq(newsRadarItems.id, id));
+  });
+  const letGo = () => (release(), done);
+  holds.add(letGo);
+  return { locked: isLocked, release: letGo };
+}
+
 beforeEach(async () => {
   vi.stubEnv("ADMIN_EMAILS", Object.values(EMAIL).join(","));
   vi.stubEnv("TECH_ADMIN_EMAILS", EMAIL.tech);
@@ -85,7 +106,11 @@ beforeEach(async () => {
   setRunSleep(async () => {});
 });
 
-afterEach(() => setRunSleep());
+afterEach(async () => {
+  setRunSleep();
+  await Promise.all([...holds].map((letGo) => letGo()));
+  holds.clear();
+});
 
 describe("who may do what", () => {
   it("refuses every action when signed out, and the pages send to the login", async () => {
@@ -317,25 +342,65 @@ describe("the items page", () => {
     expect(screen.getByText("The run failed: connection reset")).toBeInTheDocument();
   });
 
-  it("filters by topic, source and state", async () => {
+  it("filters by topic and source, keeping the tab", async () => {
     await seedRun(MONDAY, [found(1), found(2, { topics: ["gdpr-ai"], sources: ["outlet_feeds"] })]);
     await signInAs("admin");
     await triageItem((await itemRow("Item 1")).id, "dismissed");
 
-    render(await page({ topic: "gdpr-ai" }));
+    render(await page({ topic: "gdpr-ai", state: "all" }));
     expect(screen.queryByRole("link", { name: "Item 1" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Item 2" })).toBeInTheDocument();
+    // The form sends the tab along with the filters, and the tabs keep the filters.
+    expect(screen.getByRole("form", { name: "Filter items" })).toHaveFormValues({ topic: "gdpr-ai", source: "", state: "all" });
+    const tabs = within(screen.getByRole("navigation", { name: "Triage" }));
+    expect(tabs.getByRole("link", { name: "To triage (1)" })).toHaveAttribute("href", "/admin/news-radar?topic=gdpr-ai");
+    expect(tabs.getByRole("link", { name: "Dismissed (0)" })).toHaveAttribute("href", "/admin/news-radar?topic=gdpr-ai&state=dismissed");
     cleanup();
     render(await page({ source: "google_news", state: "dismissed" }));
     expect(screen.getByRole("link", { name: "Item 1" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Item 2" })).not.toBeInTheDocument();
     cleanup();
     render(await page({ state: "useful" }));
+    expect(screen.getByText("Nothing here yet.")).toBeInTheDocument();
+    cleanup();
+    render(await page({ source: "openalex" }));
     expect(screen.getByText("Nothing matches these filters.")).toBeInTheDocument();
     cleanup();
     // Values the page does not offer are ignored rather than matching nothing.
     render(await page({ topic: "nope", source: "nope", state: "nope" }));
-    expect(screen.getAllByRole("link", { name: /^Item/ })).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "To triage (1)" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: /^Item/ }).map((l) => l.textContent)).toEqual(["Item 2"]);
+    expect(screen.getByRole("form", { name: "Filter items" })).toHaveFormValues({ topic: "", source: "" });
+    expect(screen.getByRole("form", { name: "Filter items" })).not.toHaveFormValues({ state: expect.anything() });
+  });
+
+  it("opens on what is left to triage, with a tab and count of stories for each state", async () => {
+    const copy = found(2, { title: "Item 2 copy", urlKey: "https://other.test/2", titleKey: "item 2|other", outlet: "Other", storyKey: "item 2" });
+    await seedRun(MONDAY, [found(1), found(2), copy, found(3), found(4)]);
+    // The same story found again in a later week is an entry of its own there.
+    await seedRun(NEXT_MONDAY, [found(5, { storyKey: "item 1", urlKey: "https://later.test/1", titleKey: "item 1|later", outlet: "Later" })]);
+    await signInAs("admin");
+    await triageItem((await itemRow("Item 3")).id, "useful");
+    await triageItem((await itemRow("Item 4")).id, "dismissed");
+
+    render(await page());
+    const tabs = within(screen.getByRole("navigation", { name: "Triage" }));
+    expect(tabs.getAllByRole("link").map((l) => [l.getAttribute("aria-label"), l.getAttribute("href")])).toEqual([
+      ["To triage (3)", "/admin/news-radar"],
+      ["Useful (1)", "/admin/news-radar?state=useful"],
+      ["Dismissed (1)", "/admin/news-radar?state=dismissed"],
+      ["All (5)", "/admin/news-radar?state=all"],
+    ]);
+    expect(tabs.getByRole("link", { name: "To triage (3)" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: /^Item \d$/ }).map((l) => l.textContent)).toEqual(["Item 5", "Item 2", "Item 1"]);
+    cleanup();
+    render(await page({ state: "all" }));
+    expect(screen.getByRole("link", { name: "All (5)" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: /^Item \d$/ })).toHaveLength(5);
+    cleanup();
+    await db.update(newsRadarItems).set({ state: "useful" });
+    render(await page());
+    expect(screen.getByText("Nothing left to triage.")).toBeInTheDocument();
   });
 
   it("says the radar has not run yet", async () => {
@@ -345,17 +410,107 @@ describe("the items page", () => {
     expect(screen.getByText("Nothing found yet.")).toBeInTheDocument();
   });
 
-  it("marks items useful, dismissed, and back to new from their buttons", async () => {
+  it("keeps Useful and Dismiss in place, pressed for the item's state, and a pressed one sends it back to new", async () => {
     await seedRun(MONDAY, [found(1)]);
     await signInAs("admin");
-    render(await page());
-    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    render(await page({ state: "all" }));
+    const item = within(screen.getByRole("link", { name: "Item 1" }).closest("li")!);
+    const buttons = () => item.getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+    expect(buttons()).toEqual([
+      ["Useful", "false"],
+      ["Dismiss", "false"],
+    ]);
+
+    await userEvent.click(item.getByRole("button", { name: "Dismiss" }));
+    expect(buttons()).toEqual([
+      ["Useful", "false"],
+      ["Dismiss", "true"],
+    ]);
+    expect(item.getByText("Dismissed")).toBeInTheDocument();
     await waitFor(async () => expect((await itemRow("Item 1")).state).toBe("dismissed"));
-    cleanup();
-    render(await page());
-    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Back to new" }));
+
+    await userEvent.click(item.getByRole("button", { name: "Useful" }));
+    expect(buttons()).toEqual([
+      ["Useful", "true"],
+      ["Dismiss", "false"],
+    ]);
+    await waitFor(async () => expect((await itemRow("Item 1")).state).toBe("useful"));
+
+    await userEvent.click(item.getByRole("button", { name: "Useful" }));
     await waitFor(async () => expect((await itemRow("Item 1")).state).toBe("new"));
+    expect(buttons()).toEqual([
+      ["Useful", "false"],
+      ["Dismiss", "false"],
+    ]);
+    expect(item.getByText("New")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All (1)" })).toBeInTheDocument();
+    // Nothing reloads the page, so it stays as it is under the pointer.
+    expect(navigation.refresh).not.toHaveBeenCalled();
+  });
+
+  it("shows a click at once and saves it in the background, and goes back if saving fails", async () => {
+    await seedRun(MONDAY, [found(1), found(2)]);
+    await signInAs("admin");
+    const { id } = await itemRow("Item 1");
+    render(await page({ state: "all" }));
+    const item = within(screen.getByRole("link", { name: "Item 1" }).closest("li")!);
+
+    // Hold the item's row, so the click cannot be saved until it is let go.
+    const held = holdRow(id);
+    await held.locked;
+    await userEvent.click(item.getByRole("button", { name: "Useful" }));
+    expect(item.getByRole("button", { name: "Useful" })).toHaveAttribute("aria-pressed", "true");
+    expect(item.getByRole("button", { name: "Dismiss" })).toBeDisabled();
+    expect((await itemRow("Item 1")).state).toBe("new");
+    held.release();
+    await waitFor(() => expect(item.getByRole("button", { name: "Dismiss" })).toBeEnabled());
+    expect((await itemRow("Item 1")).state).toBe("useful");
+
+    // The item is deleted while the click waits to be saved.
+    const deleted = holdRow(id, { thenDelete: true });
+    await deleted.locked;
+    await userEvent.click(item.getByRole("button", { name: "Dismiss" }));
+    expect(item.getByRole("button", { name: "Dismiss" })).toHaveAttribute("aria-pressed", "true");
+    deleted.release();
+    await waitFor(() => expect(item.getByRole("alert")).toHaveTextContent("That item no longer exists."));
+    expect(item.getByRole("button", { name: "Dismiss" })).toHaveAttribute("aria-pressed", "false");
+    expect(item.getByRole("button", { name: "Useful" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("leaves an item triaged out of a tab in place as one line with Undo, until the page is loaded again", async () => {
+    await seedRun(MONDAY, [found(1), found(2), found(3)]);
+    await signInAs("admin");
+    render(await page());
+    const order = () => screen.getAllByRole("listitem").filter((li) => li.closest("section"));
+    const before = order().map((li) => li.textContent?.match(/Item \d/)?.[0]);
+    expect(before).toEqual(["Item 3", "Item 2", "Item 1"]);
+
+    await userEvent.click(within(screen.getByRole("link", { name: "Item 2" }).closest("li")!).getByRole("button", { name: "Dismiss" }));
+    expect(order()[1]).toHaveTextContent(/^Dismissed · Item 2 · Undo$/);
+    expect(within(order()[1]).queryByRole("link")).not.toBeInTheDocument();
+    await waitFor(async () => expect((await itemRow("Item 2")).state).toBe("dismissed"));
+    await waitFor(() => expect(screen.getByRole("link", { name: "To triage (2)" })).toBeInTheDocument());
+    expect(screen.getByRole("link", { name: "Dismissed (1)" })).toBeInTheDocument();
+
+    await userEvent.click(within(screen.getByRole("link", { name: "Item 3" }).closest("li")!).getByRole("button", { name: "Useful" }));
+    expect(order()[0]).toHaveTextContent(/^Marked useful · Item 3 · Undo$/);
+    await waitFor(() => expect(screen.getByRole("link", { name: "Useful (1)" })).toBeInTheDocument());
+
+    await userEvent.click(within(order()[1]).getByRole("button", { name: "Undo" }));
+    await waitFor(async () => expect((await itemRow("Item 2")).state).toBe("new"));
+    expect(within(order()[1]).getByRole("link", { name: "Item 2" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "To triage (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Dismissed (0)" })).toBeInTheDocument();
+    cleanup();
+
+    render(await page());
+    expect(order().map((li) => li.textContent?.match(/Item \d/)?.[0])).toEqual(["Item 2", "Item 1"]);
+    cleanup();
+    // In the Useful tab, unpressing Useful leaves the line too.
+    render(await page({ state: "useful" }));
+    await userEvent.click(screen.getByRole("button", { name: "Useful" }));
+    expect(order()[0]).toHaveTextContent(/^Back to triage · Item 3 · Undo$/);
+    await waitFor(async () => expect((await itemRow("Item 3")).state).toBe("new"));
   });
 
   it("shows the sidebar link to every admin, with this week's untriaged count", async () => {

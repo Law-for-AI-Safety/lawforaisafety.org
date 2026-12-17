@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { isProductionDeploy } from "@/lib/deploy-context";
 import { getAdminSession, isTechAdminEmail } from "@/lib/session";
-import { getNewsRadarSettings, latestRuns, listItems, type ItemState } from "@/lib/news-radar-store";
+import { countStories, getNewsRadarSettings, latestRuns, listItems } from "@/lib/news-radar-store";
 import { listNewsletters } from "@/lib/newsletter-store";
 import { safeHref } from "@/news-radar/digest";
 import { entryHref, linkedHrefs } from "@/news-radar/newsletter";
@@ -10,8 +10,10 @@ import { SOURCE_LABELS } from "@/news-radar/sources";
 import { matchedKeywords } from "@/news-radar/tuning";
 import type { ItemKind, RetiredSourceId, SourceId } from "@/news-radar/types";
 import { formatDay, groupByWeek, isSeenBefore, runSummary } from "@/news-radar/view";
-import ItemActions from "./ItemActions";
 import RunNowButton from "./RunNowButton";
+import TriageItem from "./TriageItem";
+import { DEFAULT_TAB, TABS, type Tab } from "./tabs";
+import TriageTabs, { TriageCounts } from "./TriageTabs";
 
 /** What an item is, said next to its outlet when it is not reporting. */
 const KIND_LABELS: Record<ItemKind, string | null> = { news: null, paper: "Journal article or preprint", case_law: "Court document" };
@@ -21,24 +23,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const STATES: { value: ItemState; label: string }[] = [
-  { value: "new", label: "New" },
-  { value: "useful", label: "Useful" },
-  { value: "dismissed", label: "Dismissed" },
-];
-
-const STATE_TONE: Record<ItemState, string> = {
-  new: "border-brand-navy text-brand-navy",
-  useful: "border-brand-navy bg-brand-navy text-brand-white",
-  dismissed: "border-brand-black/30 text-brand-black/60",
-};
-
 type Search = { topic?: string; source?: string; state?: string };
 
 /**
  * What the weekly run found, for triage: grouped by the week each item was first seen, with
- * the latest run's status above. Filters are a plain form, so they work without JavaScript and
- * a filtered view can be linked to.
+ * the latest run's status above. The tabs by state, starting on what is still to triage, and
+ * the topic and source filters are plain links and a plain form, so they work without
+ * JavaScript and a filtered view can be linked to.
  */
 export default async function NewsRadarPage({ searchParams }: { searchParams: Promise<Search> }) {
   const session = await getAdminSession();
@@ -49,9 +40,15 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
   const filter = {
     topic: search.topic && topicNames.has(search.topic) ? search.topic : undefined,
     source: search.source && Object.hasOwn(SOURCE_LABELS, search.source) ? (search.source as SourceId | RetiredSourceId) : undefined,
-    state: STATES.some((s) => s.value === search.state) ? (search.state as ItemState) : undefined,
   };
-  const [items, runs, newsletters] = await Promise.all([listItems(filter), latestRuns(1), listNewsletters()]);
+  const tab: Tab = TABS.find((t) => t.value === search.state)?.value ?? DEFAULT_TAB;
+  const state = tab === "all" ? null : tab;
+  const [items, counts, runs, newsletters] = await Promise.all([
+    listItems({ ...filter, state: state ?? undefined }),
+    countStories(filter),
+    latestRuns(1),
+    listNewsletters(),
+  ]);
   // Which items the subscriber newsletter already links to: issues Brevo has (sent or scheduled)
   // first, then drafts. One partway through its hand-over to Brevo counts as neither yet.
   const inNewsletter = new Map<string, string>();
@@ -124,90 +121,87 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-sm text-brand-black/70">
-          State
-          <select name="state" defaultValue={filter.state ?? ""} className={selectClass}>
-            <option value="">Any state</option>
-            {STATES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {tab !== DEFAULT_TAB && <input type="hidden" name="state" value={tab} />}
         <button type="submit" className="rounded-sm border border-brand-navy px-4 py-1.5 text-brand-navy">
           Filter
         </button>
       </form>
 
-      {weeks.length === 0 ? (
-        <p className="text-brand-black/60">{filter.topic || filter.source || filter.state ? "Nothing matches these filters." : "Nothing found yet."}</p>
-      ) : (
-        weeks.map((week) => (
-          <section key={week.start.toISOString()} className="flex flex-col" aria-label={`Week of ${formatDay(week.start)}`}>
-            <h2 className="text-xl text-brand-black">First seen the week of {formatDay(week.start)}</h2>
-            <ul className="flex flex-col">
-              {week.stories.map(({ item, alsoIn }) => {
-                const href = safeHref(item.url);
-                const keywords = [...new Set(matchedKeywords(item, settings).flatMap((m) => m.keywords))];
-                const used = inNewsletter.get(entryHref(item.url));
-                return (
-                  <li key={item.id} className="flex flex-col gap-1 border-t border-brand-black/10 py-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      {href ? (
-                        <a href={href} target="_blank" rel="noopener noreferrer" className="text-lg text-brand-black underline">
-                          {item.title}
-                        </a>
-                      ) : (
-                        <span className="text-lg text-brand-black">{item.title}</span>
-                      )}
-                      <span className={`rounded-sm border px-2 text-sm ${STATE_TONE[item.state]}`}>
-                        {STATES.find((s) => s.value === item.state)?.label}
+      {/* Keyed by the view, so what was triaged on one view is not carried into the next. */}
+      <TriageCounts key={`${tab} ${filter.topic} ${filter.source}`} initial={counts}>
+        <TriageTabs current={tab} filter={filter} />
+        {weeks.length === 0 ? (
+          <p className="text-brand-black/60">
+            {filter.topic || filter.source
+              ? "Nothing matches these filters."
+              : counts.all === 0
+                ? "Nothing found yet."
+                : tab === "new"
+                  ? "Nothing left to triage."
+                  : "Nothing here yet."}
+          </p>
+        ) : (
+          weeks.map((week) => (
+            <section key={week.start.toISOString()} className="flex flex-col" aria-label={`Week of ${formatDay(week.start)}`}>
+              <h2 className="text-xl text-brand-black">First seen the week of {formatDay(week.start)}</h2>
+              <ul className="flex flex-col">
+                {week.stories.map(({ item, alsoIn }) => {
+                  const href = safeHref(item.url);
+                  const keywords = [...new Set(matchedKeywords(item, settings).flatMap((m) => m.keywords))];
+                  const used = inNewsletter.get(entryHref(item.url));
+                  return (
+                    <TriageItem
+                      key={item.id}
+                      itemId={item.id}
+                      copyIds={alsoIn.map((other) => other.id)}
+                      state={item.state}
+                      tab={state}
+                      title={item.title}
+                      href={href}
+                    >
+                      <span className="text-sm text-brand-black/70">
+                        {[item.outlet, item.publishedAt ? formatDay(item.publishedAt) : null, KIND_LABELS[item.kind]]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
-                    </div>
-                    <span className="text-sm text-brand-black/70">
-                      {[item.outlet, item.publishedAt ? formatDay(item.publishedAt) : null, KIND_LABELS[item.kind]]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                    <span className="text-sm text-brand-black/60">
-                      {item.topics.map((t) => topicNames.get(t) ?? t).join(", ")} · via {item.sources.map((s) => SOURCE_LABELS[s as SourceId | RetiredSourceId] ?? s).join(", ")}
-                    </span>
-                    <span className="text-sm text-brand-black/60">
-                      {keywords.length > 0 ? `Matched: ${keywords.join(", ")}` : "Matches no topic under the current settings"}
-                    </span>
-                    {used && <span className="text-sm text-brand-navy">{used}</span>}
-                    {isSeenBefore(item) && (
-                      <span className="text-sm text-brand-black/60">Seen before (first seen {formatDay(item.firstSeenAt)})</span>
-                    )}
-                    {alsoIn.length > 0 && (
                       <span className="text-sm text-brand-black/60">
-                        Also reported by{" "}
-                        {alsoIn.map((other, i) => {
-                          const otherHref = safeHref(other.url);
-                          return (
-                            <span key={other.id}>
-                              {i > 0 && ", "}
-                              {otherHref ? (
-                                <a href={otherHref} target="_blank" rel="noopener noreferrer" className="underline">
-                                  {other.outlet}
-                                </a>
-                              ) : (
-                                other.outlet
-                              )}
-                            </span>
-                          );
-                        })}
+                        {item.topics.map((t) => topicNames.get(t) ?? t).join(", ")} · via {item.sources.map((s) => SOURCE_LABELS[s as SourceId | RetiredSourceId] ?? s).join(", ")}
                       </span>
-                    )}
-                    <ItemActions itemId={item.id} copyIds={alsoIn.map((other) => other.id)} state={item.state} />
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))
-      )}
+                      <span className="text-sm text-brand-black/60">
+                        {keywords.length > 0 ? `Matched: ${keywords.join(", ")}` : "Matches no topic under the current settings"}
+                      </span>
+                      {used && <span className="text-sm text-brand-navy">{used}</span>}
+                      {isSeenBefore(item) && (
+                        <span className="text-sm text-brand-black/60">Seen before (first seen {formatDay(item.firstSeenAt)})</span>
+                      )}
+                      {alsoIn.length > 0 && (
+                        <span className="text-sm text-brand-black/60">
+                          Also reported by{" "}
+                          {alsoIn.map((other, i) => {
+                            const otherHref = safeHref(other.url);
+                            return (
+                              <span key={other.id}>
+                                {i > 0 && ", "}
+                                {otherHref ? (
+                                  <a href={otherHref} target="_blank" rel="noopener noreferrer" className="underline">
+                                    {other.outlet}
+                                  </a>
+                                ) : (
+                                  other.outlet
+                                )}
+                              </span>
+                            );
+                          })}
+                        </span>
+                      )}
+                    </TriageItem>
+                  );
+                })}
+              </ul>
+            </section>
+          ))
+        )}
+      </TriageCounts>
     </main>
   );
 }
