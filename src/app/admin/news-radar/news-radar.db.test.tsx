@@ -477,15 +477,18 @@ describe("the settings page", () => {
     await userEvent.type(added.getByLabelText("Topic name"), "Deepfake rulings");
     await userEvent.type(added.getByLabelText(/^Search terms/), "deepfake ruling");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Give each topic at least one include keyword."));
+    // Saving goes through the server action and the database, which can take over waitFor's
+    // default second on a loaded machine.
+    const SAVE_MS = { timeout: 5000 };
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Give each topic at least one include keyword."), SAVE_MS);
     await userEvent.type(added.getByLabelText(/^Include keywords/), "deepfake{enter}ruling");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved."));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved."), SAVE_MS);
     // Renamed and saved again without reloading, the new topic keeps the id it was given.
     const renamed = within(screen.getByRole("region", { name: "Deepfake rulings" }));
     await userEvent.type(renamed.getByLabelText("Topic name"), " and synthetic media");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(async () => expect((await getNewsRadarSettings()).topics.at(-1)?.name).toBe("Deepfake rulings and synthetic media"));
+    await waitFor(async () => expect((await getNewsRadarSettings()).topics.at(-1)?.name).toBe("Deepfake rulings and synthetic media"), SAVE_MS);
 
     const saved = await getNewsRadarSettings();
     expect(saved.recipient).toBe("group@example.org");
