@@ -22,7 +22,7 @@ import NewsRadarLayout from "./layout";
 import NewsRadarPage from "./page";
 import NewsRadarSettingsPage from "./settings/page";
 import { REFRESH_MS } from "./RunNowButton";
-import { NO_SCRIPT_STYLE } from "./TriageItem";
+import { NO_SCRIPT_STYLE } from "./no-script";
 
 vi.mock("next/headers", () => import("../../../../test/next-headers"));
 

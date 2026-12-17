@@ -12,7 +12,8 @@ import { matchedKeywords } from "@/news-radar/tuning";
 import type { ItemKind, RetiredSourceId, SourceId } from "@/news-radar/types";
 import { formatDay, groupByWeek, isSeenBefore, runSummary } from "@/news-radar/view";
 import RunNowButton from "./RunNowButton";
-import TriageItem, { NO_SCRIPT_STYLE } from "./TriageItem";
+import { NO_SCRIPT_STYLE } from "./no-script";
+import TriageItem from "./TriageItem";
 import { DEFAULT_TAB, TABS, type Tab } from "./tabs";
 import TriageTabs, { TriageCounts } from "./TriageTabs";
 
