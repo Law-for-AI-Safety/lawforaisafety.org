@@ -611,7 +611,9 @@ describe("the settings page", () => {
     await userEvent.type(added.getByLabelText(/^Include keywords/), "deepfake{enter}ruling");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved."));
-    // Renamed and saved again without reloading, the new topic keeps the id it was given.
+    // Renamed and saved again without reloading, the new topic keeps the id it was given. "Saved."
+    // shows a moment before the form is enabled again, and typing into a disabled field is lost.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled());
     const renamed = within(screen.getByRole("region", { name: "Deepfake rulings" }));
     await userEvent.type(renamed.getByLabelText("Topic name"), " and synthetic media");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
