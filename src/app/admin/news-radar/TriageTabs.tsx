@@ -29,7 +29,7 @@ export default function TriageTabs({ current, filter }: { current: Tab; filter: 
   const counts = useContext(CountsContext).counts;
   return (
     <nav aria-label="Triage" className="overflow-x-auto border-b border-brand-black/10">
-      <ul className="flex gap-1">
+      <ul className="flex sm:gap-1">
         {TABS.map((tab) => {
           const n = counts?.[tab.value];
           return (
@@ -38,7 +38,7 @@ export default function TriageTabs({ current, filter }: { current: Tab; filter: 
                 href={tabHref(tab.value, filter)}
                 aria-current={tab.value === current ? "page" : undefined}
                 aria-label={n === undefined ? undefined : `${tab.label} (${n})`}
-                className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 ${
+                className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 py-2 text-sm sm:gap-2 sm:px-3 sm:text-base ${
                   tab.value === current
                     ? "border-brand-navy font-medium text-brand-black"
                     : "border-transparent text-brand-black/70 hover:border-brand-black/20 hover:text-brand-black"
