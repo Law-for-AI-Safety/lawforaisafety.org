@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { isProductionDeploy } from "@/lib/deploy-context";
 import { getAdminSession, isTechAdminEmail } from "@/lib/session";
 import { countStories, getNewsRadarSettings, latestRuns, listItems } from "@/lib/news-radar-store";
+import { listPeople } from "@/lib/admin-people";
 import { listNewsletters } from "@/lib/newsletter-store";
 import { safeHref } from "@/news-radar/digest";
 import { entryHref, linkedHrefs } from "@/news-radar/newsletter";
@@ -11,7 +12,7 @@ import { matchedKeywords } from "@/news-radar/tuning";
 import type { ItemKind, RetiredSourceId, SourceId } from "@/news-radar/types";
 import { formatDay, groupByWeek, isSeenBefore, runSummary } from "@/news-radar/view";
 import RunNowButton from "./RunNowButton";
-import TriageItem from "./TriageItem";
+import TriageItem, { NO_SCRIPT_STYLE } from "./TriageItem";
 import { DEFAULT_TAB, TABS, type Tab } from "./tabs";
 import TriageTabs, { TriageCounts } from "./TriageTabs";
 
@@ -43,12 +44,16 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
   };
   const tab: Tab = TABS.find((t) => t.value === search.state)?.value ?? DEFAULT_TAB;
   const state = tab === "all" ? null : tab;
-  const [items, counts, runs, newsletters] = await Promise.all([
+  const [items, counts, runs, newsletters, people] = await Promise.all([
     listItems({ ...filter, state: state ?? undefined }),
     countStories(filter),
     latestRuns(1),
     listNewsletters(),
+    listPeople(),
   ]);
+  // Who triaged an item, by the name the admin pages know them by where there is one.
+  const names = new Map(people.map((p) => [p.email, p.name]));
+  const nameOf = (email: string) => names.get(email.toLowerCase()) ?? email;
   // Which items the subscriber newsletter already links to: issues Brevo has (sent or scheduled)
   // first, then drafts. One partway through its hand-over to Brevo counts as neither yet.
   const inNewsletter = new Map<string, string>();
@@ -127,6 +132,10 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
         </button>
       </form>
 
+      {/* Without JavaScript, each item shows everything, as it cannot be opened. */}
+      <noscript>
+        <style>{NO_SCRIPT_STYLE}</style>
+      </noscript>
       {/* Keyed by the view, so what was triaged on one view is not carried into the next. */}
       <TriageCounts key={`${tab} ${filter.topic} ${filter.source}`} initial={counts}>
         <TriageTabs current={tab} filter={filter} />
@@ -155,22 +164,29 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
                       itemId={item.id}
                       copyIds={alsoIn.map((other) => other.id)}
                       state={item.state}
+                      triaged={item.triagedBy && item.triagedAt ? { by: nameOf(item.triagedBy), at: item.triagedAt } : null}
+                      me={nameOf(session.email)}
                       tab={state}
                       title={item.title}
                       href={href}
+                      summary={item.snippet.trim() || null}
+                      meta={
+                        <>
+                          <span className="text-sm text-brand-black/70">
+                            {[item.outlet, item.publishedAt ? formatDay(item.publishedAt) : null, KIND_LABELS[item.kind]]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          {used && <span className="text-sm text-brand-navy">{used}</span>}
+                        </>
+                      }
                     >
-                      <span className="text-sm text-brand-black/70">
-                        {[item.outlet, item.publishedAt ? formatDay(item.publishedAt) : null, KIND_LABELS[item.kind]]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
                       <span className="text-sm text-brand-black/60">
                         {item.topics.map((t) => topicNames.get(t) ?? t).join(", ")} · via {item.sources.map((s) => SOURCE_LABELS[s as SourceId | RetiredSourceId] ?? s).join(", ")}
                       </span>
                       <span className="text-sm text-brand-black/60">
                         {keywords.length > 0 ? `Matched: ${keywords.join(", ")}` : "Matches no topic under the current settings"}
                       </span>
-                      {used && <span className="text-sm text-brand-navy">{used}</span>}
                       {isSeenBefore(item) && (
                         <span className="text-sm text-brand-black/60">Seen before (first seen {formatDay(item.firstSeenAt)})</span>
                       )}
