@@ -58,6 +58,7 @@ export function runSummary(
   counts: string;
   email: string | null;
   error: string | null;
+  aiSummary: string | null;
 } {
   const how = run.trigger === "schedule" ? "weekly run" : `run by hand${run.triggeredBy ? ` by ${run.triggeredBy}` : ""}`;
   const running = isRunning(run, now);
@@ -72,5 +73,15 @@ export function runSummary(
     counts: `${run.newCount} new, ${run.seenCount} seen before`,
     email: run.email,
     error: stopped ? "it stopped without finishing. The news-radar-run function's log on Netlify says why." : run.error,
+    aiSummary: aiSummaryLine(run),
   };
+}
+
+/** What became of the run's AI Summary: what it cost, or why it was not made. */
+function aiSummaryLine(run: Pick<NewsRadarRun, "aiSummary" | "aiSummaryError">): string | null {
+  if (run.aiSummaryError) return `not made: ${run.aiSummaryError}`;
+  const made = run.aiSummary;
+  if (!made) return null;
+  const { inputTokens, outputTokens, costUsd } = made.usage;
+  return `made by ${made.model} from ${made.itemCount} items, ${inputTokens} tokens in and ${outputTokens} out, about $${costUsd.toFixed(2)}`;
 }

@@ -40,6 +40,7 @@
     "news-radar": "node --import tsx scripts/news-radar.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@netlify/blobs": "^10.7.11",
     "@netlify/database": "^1.1.0",
     "@tiptap/core": "3.31.4",

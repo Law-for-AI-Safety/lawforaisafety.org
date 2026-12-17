@@ -267,6 +267,13 @@
       "when": 1797538175869,
       "tag": "20261217200935_news_radar_feeds",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797671477814,
+      "tag": "20261219091117_news_radar_ai_summary",
+      "breakpoints": true
     }
   ]
 }

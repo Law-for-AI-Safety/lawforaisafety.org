@@ -1,5 +1,7 @@
 import { escapeHtml } from "../lib/escape-html";
 import { siteUrl } from "../newsletter/site";
+import { briefingFailedHtml, briefingHtml } from "./briefing-email";
+import type { StoredBriefing } from "./briefing-types";
 import { SOURCE_LABELS } from "./sources";
 import type { SourceOutcome, Topic } from "./types";
 
@@ -27,12 +29,15 @@ export function digestEmail({
   topics,
   failures,
   now,
+  summary = null,
 }: {
   fresh: DigestItem[];
   seenBefore: number;
   topics: Topic[];
   failures: SourceOutcome[];
   now: Date;
+  /** The AI Summary for the top, or `failed` for the line saying it could not be made; null for neither. */
+  summary?: StoredBriefing | "failed" | null;
 }): { subject: string; bodyHtml: string } {
   const shown = [...fresh].sort((a, b) => b.score - a.score).slice(0, DIGEST_CAP);
   const order = new Map(topics.map((t, i) => [t.id, i]));
@@ -76,6 +81,6 @@ export function digestEmail({
 
   return {
     subject: `News radar: ${fresh.length === 0 ? "nothing new" : `${fresh.length} new`} for the week of ${day(now)}`,
-    bodyHtml: `${intro}${sections}${again}${failed}<p style="margin:16px 0 0;"><a href="${escapeHtml(admin)}" style="color:#9b1c1f;">Triage them on the News radar page</a></p>`,
+    bodyHtml: `${summary === "failed" ? briefingFailedHtml() : summary ? briefingHtml(summary) : ""}${intro}${sections}${again}${failed}<p style="margin:16px 0 0;"><a href="${escapeHtml(admin)}" style="color:#9b1c1f;">Triage them on the News radar page</a></p>`,
   };
 }

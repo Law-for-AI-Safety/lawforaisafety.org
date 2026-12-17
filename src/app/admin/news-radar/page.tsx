@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { isProductionDeploy } from "@/lib/deploy-context";
 import { getAdminSession, isTechAdminEmail } from "@/lib/session";
-import { countStories, getNewsRadarSettings, latestRuns, listItems } from "@/lib/news-radar-store";
+import { countStories, getNewsRadarSettings, latestBriefingRun, latestRuns, listItems } from "@/lib/news-radar-store";
 import { listPeople } from "@/lib/admin-people";
 import { listNewsletters } from "@/lib/newsletter-store";
 import { safeHref } from "@/news-radar/digest";
@@ -11,6 +11,7 @@ import { SOURCE_LABELS } from "@/news-radar/sources";
 import { matchedKeywords } from "@/news-radar/tuning";
 import type { ItemKind, RetiredSourceId, SourceId } from "@/news-radar/types";
 import { formatDay, groupByWeek, isSeenBefore, runSummary } from "@/news-radar/view";
+import AiSummary from "./AiSummary";
 import RunNowButton from "./RunNowButton";
 import { NO_SCRIPT_STYLE } from "./no-script";
 import TriageItem from "./TriageItem";
@@ -45,12 +46,13 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
   };
   const tab: Tab = TABS.find((t) => t.value === search.state)?.value ?? DEFAULT_TAB;
   const state = tab === "all" ? null : tab;
-  const [items, counts, runs, newsletters, people] = await Promise.all([
+  const [items, counts, runs, newsletters, people, briefingRun] = await Promise.all([
     listItems({ ...filter, state: state ?? undefined }),
     countStories(filter),
     latestRuns(1),
     listNewsletters(),
     listPeople(),
+    latestBriefingRun(),
   ]);
   // Who triaged an item, by the name the admin pages know them by where there is one.
   const names = new Map(people.map((p) => [p.email, p.name]));
@@ -92,6 +94,7 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
               </p>
             ))}
             {run.email && <p className="text-sm text-brand-black/70">Email: {run.email}</p>}
+            {run.aiSummary && <p className="text-sm text-brand-black/70">AI Summary: {run.aiSummary}</p>}
             {run.error && (
               <p role="status" className="text-sm text-brand-red">
                 The run failed: {run.error}
@@ -103,6 +106,8 @@ export default async function NewsRadarPage({ searchParams }: { searchParams: Pr
         )}
         {isTechAdminEmail(session.email) && <RunNowButton running={run?.running ?? false} recipient={settings.recipient} production={isProductionDeploy()} />}
       </section>
+
+      {briefingRun?.aiSummary && <AiSummary briefing={briefingRun.aiSummary} sentAt={briefingRun.startedAt} />}
 
       <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter items">
         <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm text-brand-black/70">

@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { OpportunityRound } from "@/opportunities/types";
 import type { Feed, ItemKind, SourceOutcome, Topic } from "@/news-radar/types";
+import type { StoredBriefing } from "@/news-radar/briefing-types";
 
 export const applicationStatus = pgEnum("application_status", [
   "draft",
@@ -696,6 +697,10 @@ export const newsRadarRuns = pgTable("news_radar_runs", {
   email: text("email"),
   // Set when the run itself failed after starting (say, storing the results), so it is not left "running".
   error: text("error"),
+  // The AI Summary at the top of the weekly email (src/news-radar/briefing.ts), when one was made,
+  // or why it could not be made. Both stay empty when no email went out or ANTHROPIC_API_KEY is unset.
+  aiSummary: jsonb("ai_summary").$type<StoredBriefing>(),
+  aiSummaryError: text("ai_summary_error"),
 });
 
 // An article or paper the News radar found relevant. Weekly runs look back further than a week,
