@@ -312,9 +312,14 @@ export async function runDigest(runId: string, startedAt: Date): Promise<{ fresh
   return { fresh, seenBefore: again.n, useful };
 }
 
-/** The most recent run with an AI Summary, for the admin page. */
+/** The most recent run whose email went out with an AI Summary, for the admin page. */
 export async function latestBriefingRun(): Promise<NewsRadarRun | null> {
-  const [row] = await db.select().from(newsRadarRuns).where(isNotNull(newsRadarRuns.aiSummary)).orderBy(desc(newsRadarRuns.startedAt)).limit(1);
+  const [row] = await db
+    .select()
+    .from(newsRadarRuns)
+    .where(and(isNotNull(newsRadarRuns.aiSummary), eq(newsRadarRuns.email, EMAIL_SENT)))
+    .orderBy(desc(newsRadarRuns.startedAt))
+    .limit(1);
   return row ?? null;
 }
 

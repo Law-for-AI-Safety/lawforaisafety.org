@@ -29,7 +29,7 @@ describe("briefingHtml", () => {
 
   it("is labelled as an AI Summary, drafted by AI from the items below, with the footer", () => {
     expect(html).toContain(`>${AI_SUMMARY_LABEL}</p>`);
-    expect(html).toContain("Drafted by AI (Claude) from the items listed below, without review.");
+    expect(html).toContain("Drafted by AI (Claude), without review, from the items listed below and any older ones the team marked Useful.");
     expect(html).toContain(AI_SUMMARY_FOOTER);
   });
 

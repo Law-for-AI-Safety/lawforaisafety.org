@@ -1,7 +1,7 @@
 import { isProductionDeploy } from "@/lib/deploy-context";
 import { sendNewsRadarDigestEmail } from "@/lib/email";
 import { EMAIL_SENT, finishRun, getNewsRadarSettings, recordFound, runDigest, startRun, type FoundItem } from "@/lib/news-radar-store";
-import { makeBriefing } from "./briefing";
+import { BRIEFING_TIMEOUT_MS, makeBriefing, type BriefingResult } from "./briefing";
 import type { StoredBriefing } from "./briefing-types";
 import { DIGEST_CAP, digestEmail } from "./digest";
 import { normaliseUrl, storyKey, titleKey } from "./normalise";
@@ -24,6 +24,12 @@ import type { NewsRadarSettings, SourceAdapter, SourceOutcome } from "./types";
 /** How far back each run looks: a week, so weekly runs overlap at their edges. */
 export const LOOKBACK_DAYS = 7;
 
+/** The background function's time (Netlify stops it at 15 minutes), less a margin to send the email and record the run. */
+export const RUN_TIME_LIMIT_MS = 14 * 60_000;
+
+/** The AI Summary is not tried with less of the run's time left than this. */
+export const BRIEFING_MIN_MS = 30_000;
+
 /** Time each source has before its requests are abandoned. */
 export const SOURCE_BUDGET_MS = 60_000;
 
@@ -41,6 +47,8 @@ export type RunOptions = {
   sleep?: (ms: number) => Promise<void>;
   /** Time every source has, in place of each one's own. */
   budgetMs?: number;
+  /** The run's own time, in place of RUN_TIME_LIMIT_MS. */
+  timeLimitMs?: number;
 };
 
 export type RunResult = { runId: string; sources: SourceOutcome[]; newCount: number; seenCount: number; email: string | null };
@@ -176,14 +184,20 @@ type DigestOutcome = { email: string; aiSummary: StoredBriefing | null; aiSummar
  * email lists plus whatever the team marked Useful since the last email; when it cannot be made
  * the email goes out without it, saying so in a line.
  */
-async function sendDigest(runId: string, settings: NewsRadarSettings, sources: SourceOutcome[], now: Date): Promise<DigestOutcome> {
+async function sendDigest(runId: string, settings: NewsRadarSettings, sources: SourceOutcome[], now: Date, deadline: number): Promise<DigestOutcome> {
   const none = { aiSummary: null, aiSummaryError: null };
   if (!isProductionDeploy()) return { email: "Not sent: only the production site sends the weekly email.", ...none };
   if (!settings.recipient) return { email: "Not sent: no recipient is set in the News radar settings.", ...none };
   const { fresh, seenBefore, useful } = await runDigest(runId, now);
   const top = fresh.slice(0, DIGEST_CAP);
   const picked = [...top, ...fresh.filter((item) => item.state === "useful" && !top.includes(item)), ...useful];
-  const made = await makeBriefing(picked, now);
+  // Whatever the sources left of the run's time, split between the call and its one retry, so
+  // the email always goes out before Netlify stops the function.
+  const left = deadline - Date.now();
+  const made: BriefingResult | null =
+    left < BRIEFING_MIN_MS
+      ? { ok: false, reason: "the sources left too little of the run's time to make it" }
+      : await makeBriefing(picked, now, { timeoutMs: Math.min(BRIEFING_TIMEOUT_MS, Math.floor(left / 2)) });
   const outcome = { aiSummary: made?.ok ? made.briefing : null, aiSummaryError: made && !made.ok ? made.reason : null };
   const summary = made === null ? null : made.ok ? made.briefing : "failed";
   const { subject, bodyHtml } = digestEmail({ fresh, seenBefore, topics: settings.topics, failures: sources.filter((s) => !s.ok), now, summary });
@@ -197,6 +211,7 @@ async function sendDigest(runId: string, settings: NewsRadarSettings, sources: S
 }
 
 export async function runNewsRadar(options: RunOptions): Promise<RunResult> {
+  const deadline = Date.now() + (options.timeLimitMs ?? RUN_TIME_LIMIT_MS);
   const now = options.now ?? new Date();
   const runId = options.runId ?? (await startRun(options.trigger, options.triggeredBy ?? null, now));
   let sources: SourceOutcome[] = [];
@@ -211,7 +226,7 @@ export async function runNewsRadar(options: RunOptions): Promise<RunResult> {
     sources = asked.map((a) => a.outcome);
     const { added, seenBefore } = await recordFound(runId, now, mergeFound(asked.flatMap((a) => a.found)));
     Object.assign(counts, { newCount: added, seenCount: seenBefore });
-    const digest = (options.sendDigest ?? options.trigger === "schedule") ? await sendDigest(runId, settings, sources, now) : null;
+    const digest = (options.sendDigest ?? options.trigger === "schedule") ? await sendDigest(runId, settings, sources, now, deadline) : null;
     const email = digest?.email ?? null;
     await finishRun(runId, { sources, ...counts, email, aiSummary: digest?.aiSummary ?? null, aiSummaryError: digest?.aiSummaryError ?? null });
     return { runId, sources, ...counts, email };
