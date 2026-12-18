@@ -63,6 +63,26 @@ describe("makeBriefing", () => {
     expect(body.system).toContain("Use only facts stated in the items");
   });
 
+  it("asks for a briefing ranked by large-scale and catastrophic AI risk, not everyday harms", async () => {
+    anthropic.writes(briefing());
+    await makeBriefing([item(1), item(2)], NOW);
+    const { system } = anthropic.requests[0].body;
+    const priorities = [
+      "Frontier and general-purpose AI models with systemic risk",
+      "Loss of control over AI systems, and dangerous capabilities",
+      "Compute governance",
+      "International red lines and treaties",
+      "Liability and remedies for large-scale or catastrophic harm",
+      "AI companies' safety commitments",
+    ].map((p) => system.indexOf(p));
+    expect(priorities.every((i) => i > 0)).toBe(true);
+    expect(priorities).toEqual([...priorities].sort((a, b) => a - b));
+    expect(system).toContain("address large-scale AI risks and advance AI safety");
+    expect(system).toContain("go in only when they set a precedent that bears on governing frontier AI");
+    expect(system).toContain("how it bears on preventing large-scale or catastrophic harm from AI");
+    expect(system).toContain("Item numbers go only in the item field, never in the text.");
+  });
+
   it("sends each item's title, outlet, date, snippet and triage, numbered, and never a dismissed one", async () => {
     anthropic.writes(briefing());
     await makeBriefing([item(1), item(2, { state: "dismissed", title: "Dismissed story" }), item(3, { state: "useful", publishedAt: null, outlet: "" })], NOW);
