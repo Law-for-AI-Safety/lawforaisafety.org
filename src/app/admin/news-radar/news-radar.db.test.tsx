@@ -1,9 +1,10 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { eq } from "drizzle-orm";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { adminAuditLog, newsletters, newsRadarItems, newsRadarRuns, newsRadarSettings } from "@/drizzle/schema";
+import { adminAuditLog, adminPeople, newsletters, newsRadarItems, newsRadarRuns, newsRadarSettings } from "@/drizzle/schema";
 import { EMAIL_SENT, getNewsRadarSettings, saveNewsRadarSettings, type FoundItem, recordFound, startRun, finishRun } from "@/lib/news-radar-store";
 import { insertNewsletter } from "@/lib/newsletter-store";
 import { startAdminSession } from "@/lib/session";
@@ -21,6 +22,7 @@ import NewsRadarLayout from "./layout";
 import NewsRadarPage from "./page";
 import NewsRadarSettingsPage from "./settings/page";
 import { REFRESH_MS } from "./RunNowButton";
+import { NO_SCRIPT_STYLE } from "./no-script";
 
 vi.mock("next/headers", () => import("../../../../test/next-headers"));
 
@@ -103,6 +105,7 @@ beforeEach(async () => {
   await db.delete(newsRadarSettings);
   await db.delete(newsletters);
   await db.delete(adminAuditLog);
+  await db.delete(adminPeople);
   setRunSleep(async () => {});
 });
 
@@ -415,7 +418,7 @@ describe("the items page", () => {
     await signInAs("admin");
     render(await page({ state: "all" }));
     const item = within(screen.getByRole("link", { name: "Item 1" }).closest("li")!);
-    const buttons = () => item.getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+    const buttons = () => item.getAllByRole("button").filter((b) => b.hasAttribute("aria-pressed")).map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
     expect(buttons()).toEqual([
       ["Useful", "false"],
       ["Dismiss", "false"],
@@ -426,7 +429,7 @@ describe("the items page", () => {
       ["Useful", "false"],
       ["Dismiss", "true"],
     ]);
-    expect(item.getByText("Dismissed")).toBeInTheDocument();
+    expect(item.getByText(/^Dismissed by /)).toBeInTheDocument();
     await waitFor(async () => expect((await itemRow("Item 1")).state).toBe("dismissed"));
 
     await userEvent.click(item.getByRole("button", { name: "Useful" }));
@@ -442,7 +445,7 @@ describe("the items page", () => {
       ["Useful", "false"],
       ["Dismiss", "false"],
     ]);
-    expect(item.getByText("New")).toBeInTheDocument();
+    expect(item.queryByText(/ by /)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All (1)" })).toBeInTheDocument();
     // Nothing reloads the page, so it stays as it is under the pointer.
     expect(navigation.refresh).not.toHaveBeenCalled();
@@ -486,14 +489,14 @@ describe("the items page", () => {
     expect(before).toEqual(["Item 3", "Item 2", "Item 1"]);
 
     await userEvent.click(within(screen.getByRole("link", { name: "Item 2" }).closest("li")!).getByRole("button", { name: "Dismiss" }));
-    expect(order()[1]).toHaveTextContent(/^Dismissed · Item 2 · Undo$/);
+    expect(order()[1]).toHaveTextContent(/^Dismissed by reviewer@example.com · \d+ \w+ · Item 2 · Undo$/);
     expect(within(order()[1]).queryByRole("link")).not.toBeInTheDocument();
     await waitFor(async () => expect((await itemRow("Item 2")).state).toBe("dismissed"));
     await waitFor(() => expect(screen.getByRole("link", { name: "To triage (2)" })).toBeInTheDocument());
     expect(screen.getByRole("link", { name: "Dismissed (1)" })).toBeInTheDocument();
 
     await userEvent.click(within(screen.getByRole("link", { name: "Item 3" }).closest("li")!).getByRole("button", { name: "Useful" }));
-    expect(order()[0]).toHaveTextContent(/^Marked useful · Item 3 · Undo$/);
+    expect(order()[0]).toHaveTextContent(/^Marked useful by reviewer@example.com · \d+ \w+ · Item 3 · Undo$/);
     await waitFor(() => expect(screen.getByRole("link", { name: "Useful (1)" })).toBeInTheDocument());
 
     await userEvent.click(within(order()[1]).getByRole("button", { name: "Undo" }));
@@ -527,6 +530,99 @@ describe("the items page", () => {
     expect(screen.getByRole("link", { name: "All (3)" })).toBeInTheDocument();
     const one = within(screen.getByRole("link", { name: "Item 1" }).closest("li")!);
     expect(one.getByRole("button", { name: "Useful" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says who triaged each item and when, by name where the admin pages know one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T23:00:00Z"));
+    await seedRun(MONDAY, [found(1), found(2), found(3)]);
+    await db.insert(adminPeople).values({ email: EMAIL.tech, name: "Tess Tech" });
+    await signInAs("tech");
+    await triageItem((await itemRow("Item 1")).id, "dismissed");
+    await signInAs("admin");
+    await triageItem((await itemRow("Item 2")).id, "useful");
+
+    render(await page({ state: "all" }));
+    const entry = (title: string) => within(screen.getByRole("link", { name: title }).closest("li")!);
+    expect(entry("Item 1").getByText("Dismissed by Tess Tech · 2 Dec")).toBeInTheDocument();
+    // No name on record for this admin: their email.
+    expect(entry("Item 2").getByText("Marked useful by reviewer@example.com · 2 Dec")).toBeInTheDocument();
+    expect(entry("Item 3").queryByText(/ by /)).not.toBeInTheDocument();
+
+    vi.setSystemTime(new Date("2026-12-03T01:00:00Z"));
+    await userEvent.click(entry("Item 3").getByRole("button", { name: "Dismiss" }));
+    expect(entry("Item 3").getByText("Dismissed by reviewer@example.com · 3 Dec")).toBeInTheDocument();
+    await waitFor(async () => expect(await itemRow("Item 3")).toMatchObject({ state: "dismissed", triagedBy: EMAIL.admin }));
+    await waitFor(() => expect(entry("Item 3").getByRole("button", { name: "Dismiss" })).toBeEnabled());
+    await userEvent.click(entry("Item 1").getByRole("button", { name: "Dismiss" }));
+    await waitFor(async () => expect((await itemRow("Item 1")).state).toBe("new"));
+    expect(entry("Item 1").queryByText(/ by /)).not.toBeInTheDocument();
+    cleanup();
+
+    // The line left in a tab says it too.
+    await db.update(newsRadarItems).set({ state: "dismissed", triagedBy: EMAIL.tech, triagedAt: new Date("2026-12-01T09:00:00Z") });
+    await signInAs("tech");
+    render(await page({ state: "dismissed" }));
+    await userEvent.click(within(screen.getByRole("link", { name: "Item 2" }).closest("li")!).getByRole("button", { name: "Dismiss" }));
+    const line = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Item 2"))!;
+    expect(line).toHaveTextContent(/^Back to triage · Item 2 · Undo$/);
+    await waitFor(() => expect(within(line).getByRole("button", { name: "Undo" })).toBeEnabled());
+    await userEvent.click(within(line).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByRole("link", { name: "Item 2" })).toBeInTheDocument());
+    expect(within(screen.getByRole("link", { name: "Item 2" }).closest("li")!).getByText("Dismissed by Tess Tech · 3 Dec")).toBeInTheDocument();
+  });
+
+  it("shows each item's summary cut to two lines, and its details when opened, below its buttons", async () => {
+    const summary = "The court held the developer liable for the chatbot's advice, in a ruling on the revised directive.";
+    await seedRun(MONDAY, [
+      found(1, { snippet: summary, kind: "paper", sources: ["openalex"] }),
+      found(2),
+      found(3, { title: "Item 3 copy", urlKey: "https://other.test/3", titleKey: "item 3|other", outlet: "Other", storyKey: "item 1", score: 0 }),
+    ]);
+    await signInAs("admin");
+    render(await page());
+    const li = screen.getByRole("link", { name: "Item 1" }).closest("li")!;
+    const item = within(li);
+    const details = item.getByRole("button", { name: "Details" });
+    const text = item.getByText(summary);
+    const more = item.getByText(/^Also reported by/).parentElement!;
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    expect(text).toHaveClass("line-clamp-2");
+    expect(more).toHaveClass("hidden");
+    expect(within(more).getByText(/^Match/)).toBeInTheDocument();
+    expect(within(more).getByText(/ · via OpenAlex$/)).toBeInTheDocument();
+    // What is always shown, above the buttons; the summary and details below them.
+    expect(item.getByText(/Journal article or preprint/).parentElement).not.toBe(more);
+    const useful = item.getByRole("button", { name: "Useful" });
+    expect(useful.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(details.getAttribute("aria-controls")).toBe(text.parentElement!.id);
+
+    await userEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    expect(text).not.toHaveClass("line-clamp-2");
+    expect(more).toHaveClass("flex");
+    expect(item.getByRole("button", { name: "Useful" })).toBe(useful);
+    // A click on the heading closes it again; one on the article's link does not.
+    await userEvent.click(item.getByText(/Journal article or preprint/));
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(item.getByRole("link", { name: "Item 1" }));
+    expect(details).toHaveAttribute("aria-expanded", "false");
+
+    // No summary, no space for one.
+    const plain = screen.getByRole("link", { name: "Item 2" }).closest("li")!;
+    expect(plain.querySelector("[data-radar-clamp]")).toBeNull();
+  });
+
+  it("shows every item's details and whole summary without JavaScript", async () => {
+    await seedRun(MONDAY, [found(1, { snippet: "A summary." })]);
+    await signInAs("admin");
+    const html = renderToStaticMarkup(await page());
+    expect(html).toContain(`<noscript><style>${NO_SCRIPT_STYLE}</style></noscript>`);
+    expect(NO_SCRIPT_STYLE).toContain("[data-radar-more]{display:flex!important}");
+    expect(NO_SCRIPT_STYLE).toContain("-webkit-line-clamp:unset!important");
+    expect(NO_SCRIPT_STYLE).toContain("[data-radar-toggle]{display:none!important}");
+    for (const attribute of ["data-radar-more", "data-radar-clamp", "data-radar-toggle"]) expect(html).toContain(attribute);
+    expect(html).toContain("Matches no topic under the current settings");
   });
 
   it("shows the sidebar link to every admin, with this week's untriaged count", async () => {
