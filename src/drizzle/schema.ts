@@ -15,7 +15,7 @@ import {
   date,
 } from "drizzle-orm/pg-core";
 import type { OpportunityRound } from "@/opportunities/types";
-import type { SourceOutcome, Topic } from "@/news-radar/types";
+import type { Feed, ItemKind, SourceOutcome, Topic } from "@/news-radar/types";
 
 export const applicationStatus = pgEnum("application_status", [
   "draft",
@@ -716,7 +716,7 @@ export const newsRadarItems = pgTable(
     title: text("title").notNull(),
     outlet: text("outlet").notNull(),
     snippet: text("snippet").notNull().default(""),
-    kind: text("kind").$type<"news" | "paper">().notNull(),
+    kind: text("kind").$type<ItemKind>().notNull(),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     sources: text("sources").array().notNull(),
     topics: text("topics").array().notNull(),
@@ -745,6 +745,8 @@ export const newsRadarSettings = pgTable(
   {
     id: integer("id").primaryKey().default(1),
     topics: jsonb("topics").$type<Topic[]>().notNull(),
+    /** Null until first saved, when the radar reads DEFAULT_SETTINGS.feeds. */
+    feeds: jsonb("feeds").$type<Feed[]>(),
     trustedOutlets: text("trusted_outlets").array().notNull(),
     recipient: text("recipient"),
     updatedBy: text("updated_by").notNull(),

@@ -193,7 +193,7 @@ describe("who may do what", () => {
     vi.stubEnv("DEPLOY_CONTEXT", "deploy-preview");
     vi.stubEnv("DEPLOY_ORIGIN", DEPLOY_ORIGIN);
     vi.stubEnv("CRON_SECRET", "test-cron-secret");
-    newsSources.down("gdelt");
+    newsSources.down("outlet_feeds");
     await signInAs("tech");
     render(await page());
     await userEvent.click(screen.getByRole("button", { name: "Run now" }));
@@ -254,6 +254,8 @@ describe("the items page", () => {
     await seedRun(MONDAY, [found(1), found(2, { title: "Item 2 copy", urlKey: "https://other.test/2", titleKey: "item 2|other", outlet: "Other", storyKey: "item 2" }), found(2)]);
     await seedRun(NEXT_MONDAY, [found(3, { kind: "paper", topics: ["ai-liability"], sources: ["openalex"] }), found(1)], [
       { source: "google_news", ok: true, found: 30, relevant: 2 },
+      { source: "outlet_feeds", ok: true, found: 12, relevant: 3, problems: ["Lawfare answered HTTP 403"] },
+      // A retired source, still named by older runs.
       { source: "gdelt", ok: false, error: "GDELT answered 429: Please limit requests" },
     ]);
     await signInAs("admin");
@@ -261,7 +263,8 @@ describe("the items page", () => {
 
     const status = within(screen.getByRole("region", { name: "Last run" }));
     expect(status.getByText(/^Last run/)).toHaveTextContent("Last run Mon 7 Dec, 06:00 UTC (weekly run): 1 new, 1 seen before.");
-    expect(status.getByText("Google News: 30 found, 2 relevant")).toBeInTheDocument();
+    expect(status.getByText("Google News: 30 found, 2 relevant · Outlet feeds: 12 found, 3 relevant")).toBeInTheDocument();
+    expect(status.getByText("Outlet feeds: Lawfare answered HTTP 403")).toBeInTheDocument();
     expect(status.getByText("GDELT failed this week: GDELT answered 429: Please limit requests")).toBeInTheDocument();
 
     const weeks = screen.getAllByRole("region", { name: /^Week of/ });
@@ -315,7 +318,7 @@ describe("the items page", () => {
   });
 
   it("filters by topic, source and state", async () => {
-    await seedRun(MONDAY, [found(1), found(2, { topics: ["gdpr-ai"], sources: ["gdelt"] })]);
+    await seedRun(MONDAY, [found(1), found(2, { topics: ["gdpr-ai"], sources: ["outlet_feeds"] })]);
     await signInAs("admin");
     await triageItem((await itemRow("Item 1")).id, "dismissed");
 
@@ -451,5 +454,37 @@ describe("the settings page", () => {
     cleanup();
     render(await NewsRadarSettingsPage());
     expect(screen.getByText(/^Last changed by tech@example.com/)).toBeInTheDocument();
+  });
+
+  it("lets only a technical admin change the outlet feeds, one per line, and audits the change", async () => {
+    await signInAs("admin");
+    render(await NewsRadarSettingsPage());
+    expect(screen.getByLabelText(/^Outlet feeds/)).toBeDisabled();
+    expect(screen.getByText(/Only technical admins can change the feeds\./)).toBeInTheDocument();
+    // A crafted request cannot change them either.
+    expect(await saveSettings({ ...DEFAULT_SETTINGS, feeds: ["Elsewhere https://elsewhere.example/feed"] })).toMatchObject({ ok: true });
+    expect((await getNewsRadarSettings()).feeds).toEqual(DEFAULT_SETTINGS.feeds);
+    cleanup();
+
+    await signInAs("tech");
+    render(await NewsRadarSettingsPage());
+    const feeds = screen.getByLabelText(/^Outlet feeds/);
+    expect(feeds).toHaveValue(DEFAULT_SETTINGS.feeds.map((f) => `${f.name} ${f.url}`).join("\n"));
+
+    await userEvent.clear(feeds);
+    await userEvent.type(feeds, "Lawfare{enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Put each feed's address, starting https://, at the end of its line: Lawfare"));
+
+    await userEvent.clear(feeds);
+    await userEvent.type(feeds, "Lawfare https://www.lawfaremedia.org/feeds/articles{enter}{enter}EDRi https://edri.org/feed/");
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved."));
+    expect((await getNewsRadarSettings()).feeds).toEqual([
+      { name: "Lawfare", url: "https://www.lawfaremedia.org/feeds/articles" },
+      { name: "EDRi", url: "https://edri.org/feed/" },
+    ]);
+    const audit = (await db.select().from(adminAuditLog)).filter((r) => r.action === "news_radar_settings").map((r) => r.detail);
+    expect(audit).toEqual([expect.objectContaining({ feedsChanged: false }), expect.objectContaining({ feedsChanged: true })]);
   });
 });

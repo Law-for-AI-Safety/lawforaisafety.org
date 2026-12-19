@@ -81,6 +81,20 @@ export const DEFAULT_SETTINGS: NewsRadarSettings = {
       exclude: ["trade union strike"],
     },
   ],
+  // Outlets whose terms allow reading their feed, and whose feeds reach back far enough for a weekly run.
+  feeds: [
+    { name: "Tech Policy Press", url: "https://www.techpolicy.press/rss/feed.xml" },
+    { name: "European Parliament (IMCO)", url: "https://www.europarl.europa.eu/rss/committee/imco/en.xml" },
+    { name: "European Parliament (LIBE)", url: "https://www.europarl.europa.eu/rss/committee/libe/en.xml" },
+    { name: "European Parliament (JURI)", url: "https://www.europarl.europa.eu/rss/committee/juri/en.xml" },
+    { name: "European Parliament committee press releases", url: "https://www.europarl.europa.eu/rss/doc/press-releases-committees/en.xml" },
+    { name: "EDPB", url: "https://www.edpb.europa.eu/feed/news_en" },
+    { name: "EDPS", url: "https://www.edps.europa.eu/feed/news_en" },
+    { name: "noyb", url: "https://noyb.eu/en/rss" },
+    { name: "EDRi", url: "https://edri.org/feed/" },
+    { name: "AlgorithmWatch", url: "https://algorithmwatch.org/en/feed/" },
+    { name: "EUR-Lex (CJEU case law)", url: "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=163" },
+  ],
   trustedOutlets: [
     "Reuters",
     "Financial Times",

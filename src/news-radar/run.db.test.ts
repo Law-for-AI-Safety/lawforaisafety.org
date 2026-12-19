@@ -7,8 +7,8 @@ import { emails } from "../../test/fakes/email";
 import { newsSources, type FakeArticle } from "../../test/fakes/news-sources";
 import { POST } from "../app/api/cron/news-radar/route";
 import { DEFAULT_SETTINGS } from "./defaults";
-import { runNewsRadar, setRunSleep, SOURCE_BUDGET_MS } from "./run";
-import { gdelt } from "./sources/gdelt";
+import { runNewsRadar, setRunSleep } from "./run";
+import { outletFeeds } from "./sources/outlet-feeds";
 import { USER_AGENT } from "./sources/http";
 import { SOURCES } from "./sources";
 
@@ -72,7 +72,7 @@ describe("a run", () => {
     // The off-topic article comes back from every topic's search; FINE only from the searches naming the AI Act.
     expect(result.sources).toEqual([
       { source: "google_news", ok: true, found: 7 + 1, relevant: 1 },
-      { source: "gdelt", ok: true, found: 0, relevant: 0 },
+      { source: "outlet_feeds", ok: true, found: 0, relevant: 0 },
       { source: "openalex", ok: true, found: 0, relevant: 0 },
       { source: "eu_digital", ok: true, found: 0, relevant: 0 },
     ]);
@@ -89,9 +89,9 @@ describe("a run", () => {
     expect(stored[0].topics[0]).toBe("ai-act-enforcement");
 
     expect(newsSources.requests.every((r) => r.userAgent === USER_AGENT)).toBe(true);
-    // One Google News search per topic, two GDELT queries for them all, one OpenAlex search per topic, one feed.
+    // One Google News search per topic, each outlet feed once, one OpenAlex search per topic, the Commission's feed.
     expect(newsSources.to("google_news")).toHaveLength(DEFAULT_SETTINGS.topics.length);
-    expect(newsSources.to("gdelt")).toHaveLength(2);
+    expect(newsSources.to("outlet_feeds")).toHaveLength(DEFAULT_SETTINGS.feeds.length);
     expect(newsSources.to("openalex")).toHaveLength(DEFAULT_SETTINGS.topics.length);
     expect(newsSources.to("eu_digital")).toHaveLength(1);
     expect(newsSources.to("google_news")[0].searchParams.get("q")).toMatch(/ when:7d$/);
@@ -100,11 +100,11 @@ describe("a run", () => {
 
   it("stores an article found by two sources once, with both sources", async () => {
     newsSources.googleNews(FINE, "AI Act");
-    newsSources.gdelt({ ...FINE, url: "https://reuters.com/tech/ai-act-fine/", outlet: "reuters.com" });
+    newsSources.outletFeed(DEFAULT_SETTINGS.feeds[0].url, [{ ...FINE, url: "https://reuters.com/tech/ai-act-fine/" }]);
     await run();
     const stored = await items();
     expect(stored).toHaveLength(1);
-    expect(stored[0].sources.sort()).toEqual(["gdelt", "google_news"]);
+    expect(stored[0].sources.sort()).toEqual(["google_news", "outlet_feeds"]);
   });
 
   it("reads papers from OpenAlex and the Commission's news feed", async () => {
@@ -230,14 +230,14 @@ describe("seen before", () => {
 
 describe("a source failing", () => {
   it.each(["http", "network"] as const)("costs only that source's results (%s)", async (how) => {
-    newsSources.down("gdelt", how);
+    newsSources.down("outlet_feeds", how);
     newsSources.googleNews(FINE, "AI Act");
     const result = await run();
-    expect(result.sources.find((s) => s.source === "gdelt")).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(result.sources.find((s) => s.source === "outlet_feeds")).toMatchObject({ ok: false, error: expect.any(String) });
     expect(result.sources.filter((s) => s.ok)).toHaveLength(3);
     expect(await items()).toHaveLength(1);
     const [row] = await db.select().from(newsRadarRuns);
-    expect(row.sources.find((s) => s.source === "gdelt")).toMatchObject({ ok: false });
+    expect(row.sources.find((s) => s.source === "outlet_feeds")).toMatchObject({ ok: false });
     expect(row.finishedAt).not.toBeNull();
   });
 
@@ -247,92 +247,113 @@ describe("a source failing", () => {
     expect(result.sources.find((s) => s.source === "openalex")).toEqual({ source: "openalex", ok: false, error: "timed out after 50ms and was stopped" });
   });
 
-  it("asks GDELT in queries short enough for it to take, spaced apart", async () => {
-    const waits: number[] = [];
-    newsSources.gdelt(FINE, "ai act enforcement");
-    newsSources.gdelt(LAWSUIT, "court ruling");
-    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sleep: async (ms) => void waits.push(ms) });
-    expect(result.sources.find((s) => s.source === "gdelt")).toEqual({ source: "gdelt", ok: true, found: 2, relevant: 2 });
-    expect(newsSources.to("gdelt")).toHaveLength(2);
-    expect(waits).toContain(6_000);
-  });
-
-  it("keeps asking GDELT, waiting longer each time, while it says the requests are too fast", async () => {
-    const waits: number[] = [];
-    newsSources.throttleGdelt(5);
-    newsSources.gdelt(FINE);
-    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [gdelt], sleep: async (ms) => void waits.push(ms) });
-    expect(newsSources.to("gdelt")).toHaveLength(7);
-    expect(waits).toEqual([10_000, 20_000, 40_000, 60_000, 60_000, 6_000]);
-    // Both queries return the article.
-    expect(result.sources).toEqual([{ source: "gdelt", ok: true, found: 2, relevant: 2 }]);
-  });
-
-  it("says GDELT was still turning requests away when it ran out of time", async () => {
-    newsSources.throttleGdelt(Infinity);
-    const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.min(ms, 5)));
-    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [gdelt], sleep, budgetMs: 200 });
-    expect(result.sources.find((s) => s.source === "gdelt")).toEqual({
-      source: "gdelt",
-      ok: false,
-      error: expect.stringMatching(/^timed out after 200ms and was stopped: GDELT was still turning requests away as too fast \(429\) after \d+ tries$/),
-    });
-  });
-
-  it("keeps what GDELT's first query found when it runs out of time on the second", async () => {
-    newsSources.throttleGdelt(Infinity, { after: 1 });
-    newsSources.gdelt(FINE);
-    const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.min(ms, 5)));
-    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [gdelt], sleep, budgetMs: 200 });
-    expect(result.sources).toEqual([{ source: "gdelt", ok: true, found: 1, relevant: 1 }]);
-    expect(newsSources.to("gdelt").length).toBeGreaterThan(2);
-  });
-
-  it("does not take an answer for the too-fast notice because an article quotes it", async () => {
-    newsSources.gdelt({ ...FINE, title: "Regulators please limit requests for data after AI Act fine and market surveillance probe" });
-    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [gdelt], sleep: noWait });
-    expect(result.sources).toEqual([{ source: "gdelt", ok: true, found: 2, relevant: 2 }]);
-    expect(newsSources.to("gdelt")).toHaveLength(2);
-  });
-
-  it("gives a source that asks for it its own time", async () => {
-    const hang = (id: "openalex" | "eu_digital", budgetMs: number) => ({
-      id,
-      label: id,
-      budgetMs,
-      fetch: ({ signal }: { signal: AbortSignal }) => new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
-    });
-    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [hang("openalex", 30), hang("eu_digital", 1_000)] });
-    expect(result.sources).toEqual([
-      { source: "openalex", ok: false, error: "timed out after 30ms and was stopped" },
-      { source: "eu_digital", ok: false, error: "timed out after 1s and was stopped" },
+  it("reads each outlet's feed, RSS or Atom, and keeps what matches a topic from the week", async () => {
+    const lawfare = newsSources.outletFeed("/lawfare.xml", [{ ...FINE, summary: "The AI Office fined a provider under the AI Act." }, OFF_TOPIC]);
+    const tpp = newsSources.outletFeed("/tpp.atom", [LAWSUIT, { ...FINE, url: "https://tpp.test/old", title: "An older AI Act fine", date: "2026-10-01T10:00:00Z" }], "atom");
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: [{ name: "Lawfare", url: lawfare }, { name: "Tech Policy Press", url: tpp }] }, "tech@example.com");
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
+    expect(result.sources).toEqual([{ source: "outlet_feeds", ok: true, found: 3, relevant: 2 }]);
+    expect(newsSources.requests.every((r) => r.userAgent === USER_AGENT)).toBe(true);
+    const stored = await items();
+    expect(stored.map((i) => [i.title, i.outlet, i.url, i.snippet])).toEqual([
+      [LAWSUIT.title, "Tech Policy Press", LAWSUIT.url, ""],
+      [FINE.title, "Lawfare", FINE.url, "The AI Office fined a provider under the AI Act."],
     ]);
-    expect(gdelt.budgetMs).toBeGreaterThan(SOURCE_BUDGET_MS);
+    expect(stored[0].sources).toEqual(["outlet_feeds"]);
   });
 
-  it("says when GDELT refuses a query, and keeps the other query's results", async () => {
-    await saveNewsRadarSettings(
-      { ...DEFAULT_SETTINGS, topics: [{ ...DEFAULT_SETTINGS.topics[0], include: ["market surveillance", "x".repeat(240) + " y"] }] },
-      "tech@example.com",
-    );
-    newsSources.gdelt(FINE);
-    const kept = await run();
-    expect(kept.sources.find((s) => s.source === "gdelt")).toMatchObject({ ok: true, relevant: 1 });
+  it("marks a court's own document from EUR-Lex as case law, with a readable title", async () => {
+    const eurLex = newsSources.outletFeed("/eur-lex.rss", [
+      {
+        title: "CELEX:62025CJ0412: Judgment of the Court of 10 November 2026.#X v Y.#Reference for a preliminary ruling – Personal data – Automated decision.###",
+        url: "https://eur-lex.europa.eu/legal-content/AUTO/?uri=CELEX:62025CJ0412",
+        outlet: "EUR-Lex",
+        date: "2026-11-27T00:00:00Z",
+      },
+      { title: "CELEX:32026R0001: Regulation on automated decision credit scoring", url: "https://eur-lex.europa.eu/eli/reg/2026/1", outlet: "EUR-Lex", date: "2026-11-27T00:00:00Z" },
+    ]);
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: [{ name: "EUR-Lex", url: eurLex }] }, "tech@example.com");
+    await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
+    expect((await items()).map((i) => [i.title, i.kind])).toEqual([
+      ["Judgment of the Court of 10 November 2026. X v Y. Reference for a preliminary ruling – Personal data – Automated decision.", "case_law"],
+      ["Regulation on automated decision credit scoring", "news"],
+    ]);
+  });
 
-    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, topics: [{ ...DEFAULT_SETTINGS.topics[0], include: ["x".repeat(240) + " y"] }] }, "tech@example.com");
-    const refused = await run();
-    expect(refused.sources.find((s) => s.source === "gdelt")).toEqual({
-      source: "gdelt",
-      ok: false,
-      error: "GDELT refused the query: Your query was too short or too long.",
-    });
+  it("takes an item's relative link as relative to its feed", async () => {
+    const feed = newsSources.outletFeed("/blog/feed.xml", [{ ...FINE, url: "/posts/ai-act-fine" }], "atom");
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: [{ name: "Blog", url: feed }] }, "tech@example.com");
+    await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
+    expect((await items()).map((i) => i.url)).toEqual(["https://feeds.test/posts/ai-act-fine"]);
+  });
+
+  it("asks no feed when none is set", async () => {
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: [] }, "tech@example.com");
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
+    expect(result.sources).toEqual([{ source: "outlet_feeds", ok: true, found: 0, relevant: 0 }]);
+    expect(newsSources.to("outlet_feeds")).toEqual([]);
+  });
+
+  it("names each feed that failed, keeps the others', and fails only when every feed does", async () => {
+    const feeds = [
+      { name: "Working", url: newsSources.outletFeed("/working.xml", [FINE]) },
+      { name: "Erroring", url: newsSources.failFeed("/erroring.xml", "http") },
+      { name: "Guarded", url: newsSources.failFeed("/guarded.xml", "page") },
+      { name: "Gone", url: newsSources.failFeed("/gone.xml", "network") },
+    ];
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds }, "tech@example.com");
+    const kept = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
+    expect(kept.sources).toEqual([
+      {
+        source: "outlet_feeds",
+        ok: true,
+        found: 1,
+        relevant: 1,
+        problems: ["Erroring answered HTTP 503", "Guarded did not answer with a feed", "Gone could not be reached"],
+      },
+    ]);
+    const [row] = await db.select().from(newsRadarRuns);
+    expect(row.sources).toEqual(kept.sources);
+
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds: feeds.slice(1) }, "tech@example.com");
+    const failed = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait });
+    expect(failed.sources).toEqual([
+      { source: "outlet_feeds", ok: false, error: "every feed failed: Erroring answered HTTP 503; Guarded did not answer with a feed; Gone could not be reached" },
+    ]);
+  });
+
+  it("keeps the feeds that answered in time", async () => {
+    const feeds = [
+      { name: "Quick", url: newsSources.outletFeed("/quick.xml", [FINE]) },
+      { name: "Refusing", url: newsSources.failFeed("/refusing.xml", "http") },
+      { name: "Stuck", url: newsSources.failFeed("/stuck.xml", "hang") },
+    ];
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, feeds }, "tech@example.com");
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [outletFeeds], sleep: noWait, budgetMs: 100 });
+    expect(result.sources).toEqual([
+      { source: "outlet_feeds", ok: true, found: 1, relevant: 1, problems: ["Refusing answered HTTP 503", "Stuck did not answer in time"] },
+    ]);
+  });
+
+  it("says in seconds or minutes how long a source had", async () => {
+    const hang = {
+      id: "openalex" as const,
+      label: "OpenAlex",
+      fetch: ({ signal }: { signal: AbortSignal }) => new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    };
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [hang], budgetMs: 1_000 });
+    expect(result.sources).toEqual([{ source: "openalex", ok: false, error: "timed out after 1s and was stopped" }]);
   });
 
   it("says when a source answers with an HTTP error or cannot be reached", async () => {
-    newsSources.down("gdelt", "http");
+    newsSources.down("outlet_feeds", "http");
     newsSources.down("openalex", "network");
     const result = await run();
-    expect(result.sources.find((s) => s.source === "gdelt")).toEqual({ source: "gdelt", ok: false, error: "GDELT answered HTTP 503: Service Unavailable" });
+    expect(result.sources.find((s) => s.source === "outlet_feeds")).toEqual({
+      source: "outlet_feeds",
+      ok: false,
+      error: expect.stringMatching(new RegExp(`^every feed failed: ${DEFAULT_SETTINGS.feeds[0].name} answered HTTP 503; `)),
+    });
     expect(result.sources.find((s) => s.source === "openalex")).toEqual({ source: "openalex", ok: false, error: "could not be reached" });
   });
 
@@ -406,7 +427,7 @@ describe("the weekly email", () => {
     await withRecipient();
     newsSources.googleNews(FINE, "AI Act");
     newsSources.googleNews(LAWSUIT, "lawsuit");
-    newsSources.down("gdelt");
+    newsSources.down("outlet_feeds");
     const result = await run();
 
     expect(result.email).toBe(EMAIL_SENT);
@@ -415,7 +436,7 @@ describe("the weekly email", () => {
     expect(email.html).toContain("AI Act enforcement, fines and market surveillance");
     expect(email.html).toContain("Litigation and class actions over AI harms");
     expect(email.html).toContain(FINE.title);
-    expect(email.html).toContain("GDELT failed this week.");
+    expect(email.html).toContain("Outlet feeds failed this week.");
     expect(email.html).toContain("https://lawforaisafety.test/admin/news-radar");
   });
 

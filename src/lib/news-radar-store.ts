@@ -2,7 +2,7 @@ import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne,
 import { db } from "@/lib/db";
 import { newsRadarItems, newsRadarRuns, newsRadarSettings } from "@/drizzle/schema";
 import { DEFAULT_SETTINGS } from "@/news-radar/defaults";
-import type { NewsRadarSettings, SourceId, SourceOutcome } from "@/news-radar/types";
+import type { ItemKind, NewsRadarSettings, RetiredSourceId, SourceId, SourceOutcome } from "@/news-radar/types";
 
 /**
  * Database reads and writes for the News radar. Callers check permissions first; nothing here
@@ -25,7 +25,7 @@ export type FoundItem = {
   title: string;
   outlet: string;
   snippet: string;
-  kind: "news" | "paper";
+  kind: ItemKind;
   publishedAt: Date | null;
   sources: SourceId[];
   topics: string[];
@@ -35,16 +35,24 @@ export type FoundItem = {
 export async function getNewsRadarSettings(): Promise<NewsRadarSettings & { updatedBy: string | null; updatedAt: Date | null }> {
   const [row] = await db.select().from(newsRadarSettings).where(eq(newsRadarSettings.id, 1));
   if (!row) return { ...DEFAULT_SETTINGS, updatedBy: null, updatedAt: null };
-  return { topics: row.topics, trustedOutlets: row.trustedOutlets, recipient: row.recipient, updatedBy: row.updatedBy, updatedAt: row.updatedAt };
+  return {
+    topics: row.topics,
+    // Null until the feeds are first saved: the default list.
+    feeds: row.feeds ?? DEFAULT_SETTINGS.feeds,
+    trustedOutlets: row.trustedOutlets,
+    recipient: row.recipient,
+    updatedBy: row.updatedBy,
+    updatedAt: row.updatedAt,
+  };
 }
 
 export async function saveNewsRadarSettings(settings: NewsRadarSettings, email: string): Promise<void> {
-  const values = { topics: settings.topics, trustedOutlets: settings.trustedOutlets, recipient: settings.recipient, updatedBy: email, updatedAt: new Date() };
+  const values = { topics: settings.topics, feeds: settings.feeds, trustedOutlets: settings.trustedOutlets, recipient: settings.recipient, updatedBy: email, updatedAt: new Date() };
   await db.insert(newsRadarSettings).values({ id: 1, ...values }).onConflictDoUpdate({ target: newsRadarSettings.id, set: values });
 }
 
 /**
- * Replaces the topics and trusted outlets, leaving the recipient as it is, but only if the
+ * Replaces the topics and trusted outlets, leaving the feeds and recipient as they are, but only if the
  * settings were last saved at `basedOn` (null: never saved), so a change made since the caller
  * read them is not overwritten. Returns false when they have changed since.
  */
@@ -181,7 +189,7 @@ async function recordIn(tx: Tx, runId: string, now: Date, found: FoundItem[]): P
   return { added, seenBefore: seen.size };
 }
 
-export type ItemFilter = { topic?: string; source?: SourceId; state?: ItemState };
+export type ItemFilter = { topic?: string; source?: SourceId | RetiredSourceId; state?: ItemState };
 
 /** Items for the admin page, newest first. */
 export async function listItems(filter: ItemFilter = {}, limit = 500): Promise<NewsRadarItem[]> {

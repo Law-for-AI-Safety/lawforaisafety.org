@@ -43,8 +43,8 @@ export async function triageItem(itemId: unknown, newState: unknown, copyIds: un
 /**
  * Starts a run by hand. With `sendDigest`, it also emails the summary to the recipient in the
  * settings at the end, as the weekly run does (and, like it, only from the production site), so
- * the email can be tried without waiting for Monday. One run at a time, as two would share GDELT's
- * request limit.
+ * the email can be tried without waiting for Monday. One run at a time, as two would
+ * double the load on each source.
  */
 export async function runNow(sendDigest: unknown = false): Promise<{ ok: true; finished: boolean } | Refusal> {
   const session = await getAdminSession();
@@ -76,12 +76,17 @@ export async function saveSettings(input: unknown): Promise<{ ok: true; topics: 
   if (!parsed.ok) return { ok: false, message: parsed.problem };
   const tech = isTechAdminEmail(session.email);
   const current = await getNewsRadarSettings();
-  const settings = tech ? parsed.settings : { ...parsed.settings, recipient: current.recipient };
+  // Only a technical admin may change where the weekly email goes, or which addresses the radar fetches.
+  const settings = tech ? parsed.settings : { ...parsed.settings, feeds: current.feeds, recipient: current.recipient };
   await saveNewsRadarSettings(settings, session.email);
   await recordAdminAction({
     actorEmail: session.email,
     action: "news_radar_settings",
-    detail: { topics: settings.topics.map((t) => t.id), recipientChanged: settings.recipient !== current.recipient },
+    detail: {
+      topics: settings.topics.map((t) => t.id),
+      recipientChanged: settings.recipient !== current.recipient,
+      feedsChanged: JSON.stringify(settings.feeds) !== JSON.stringify(current.feeds),
+    },
   });
   return { ok: true, topics: settings.topics };
 }

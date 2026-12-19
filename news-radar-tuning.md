@@ -8,7 +8,7 @@ The News radar (`/admin/news-radar`) searches news and journal sources every Mon
 
 ```
 npm run -s news-radar -- export --since 2026-09-01 > items.json     # stored items, newest first
-npm run -s news-radar -- settings get > settings.json               # topics and trusted outlets
+npm run -s news-radar -- settings get > settings.json               # topics, feeds and trusted outlets
 npm run -s news-radar -- rescore proposed.json --since 2026-09-01   # dry run: saves nothing
 npm run -s news-radar -- settings put proposed.json                 # saves; only after Harry approves
 ```
@@ -24,12 +24,12 @@ npm run -s news-radar -- settings put proposed.json                 # saves; onl
 
 ### The settings
 
-`settings get` returns `topics` and `trustedOutlets`. Each topic has:
+`settings get` returns `topics`, `feeds` and `trustedOutlets`. `feeds` (each an outlet's `name` and its RSS or Atom `url`) is shown so you can judge what the radar reads, but `settings put` leaves it as it is: an admin changes it on the settings page, once the outlet's terms are checked. Each topic has:
 
 - `id`: keep it when editing a topic, so stored items keep their topic. Leave it out for a new topic and one is made from its name; a new topic may leave out empty `require` and `exclude` lists too.
 - `name`: what the team sees.
 - `queries`: the searches sent to Google News and OpenAlex, ORed together as written, so put a phrase in double quotes (`"AI Act" fine`).
-- `include`: an item matches the topic only if its title or summary holds one of these, as whole words, ignoring case, accents and punctuation. Each one found scores a point, two in the title. GDELT is searched for the multi-word include keywords rather than the queries, and the Commission's digital policy feed is read whole, so `include` also decides what those two sources bring in.
+- `include`: an item matches the topic only if its title or summary holds one of these, as whole words, ignoring case, accents and punctuation. Each one found scores a point, two in the title. The Commission's digital policy feed and the outlet feeds are read whole, so `include` also decides what they bring in.
 - `require`: when not empty, an item must also hold one of these (the shared list of AI words, say).
 - `exclude`: an item holding any of these never matches the topic.
 

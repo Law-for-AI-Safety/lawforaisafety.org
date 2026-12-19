@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { Topic } from "@/news-radar/types";
+import { feedLine } from "@/news-radar/settings";
+import type { Feed, Topic } from "@/news-radar/types";
 import { saveSettings } from "../actions";
 
 type Draft = { id: string; name: string; queries: string; include: string; require: string; exclude: string };
@@ -25,19 +26,20 @@ const FIELDS: { key: keyof Omit<Draft, "id" | "name">; label: string; hint: stri
 ];
 
 /**
- * The topics, trusted outlets and recipient, saved together. Lists are one entry per line,
+ * The topics, outlet feeds, trusted outlets and recipient, saved together. Lists are one entry per line,
  * which works on a phone and needs no add/remove buttons per keyword.
  */
 export default function SettingsForm({
   initial,
   canSetRecipient,
 }: {
-  initial: { topics: Topic[]; trustedOutlets: string[]; recipient: string };
+  initial: { topics: Topic[]; feeds: Feed[]; trustedOutlets: string[]; recipient: string };
   canSetRecipient: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [topics, setTopics] = useState<Draft[]>(initial.topics.map(toDraft));
+  const [feeds, setFeeds] = useState(initial.feeds.map(feedLine).join("\n"));
   const [outlets, setOutlets] = useState(initial.trustedOutlets.join("\n"));
   const [recipient, setRecipient] = useState(initial.recipient);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -55,6 +57,7 @@ export default function SettingsForm({
           require: lines(t.require),
           exclude: lines(t.exclude),
         })),
+        feeds: lines(feeds),
         trustedOutlets: lines(outlets),
         recipient,
       });
@@ -135,6 +138,24 @@ export default function SettingsForm({
       >
         Add a topic
       </button>
+
+      <section className="flex flex-col gap-2 rounded-sm border border-brand-black/15 p-4">
+        <label className="flex flex-col gap-1 text-brand-black/80">
+          <span className="text-xl text-brand-black">Outlet feeds</span>
+          <span className="text-sm text-brand-black/60">
+            One per line: the outlet&apos;s name, then its RSS or Atom feed&apos;s address (Lawfare https://…). Each feed is read whole
+            every week and its articles kept when they match a topic. Add only outlets whose terms allow reading their feed.
+            {canSetRecipient ? "" : " Only technical admins can change the feeds."}
+          </span>
+          <textarea
+            value={feeds}
+            onChange={(e) => setFeeds(e.target.value)}
+            disabled={!canSetRecipient || pending}
+            rows={8}
+            className={`${input} disabled:bg-brand-black/5`}
+          />
+        </label>
+      </section>
 
       <section className="flex flex-col gap-2 rounded-sm border border-brand-black/15 p-4">
         <label className="flex flex-col gap-1 text-brand-black/80">

@@ -1,47 +1,41 @@
+import { DEFAULT_SETTINGS } from "@/news-radar/defaults";
 import { EU_DIGITAL_URL } from "@/news-radar/sources/eu-digital";
-import { GDELT_URL } from "@/news-radar/sources/gdelt";
 import { GOOGLE_NEWS_URL } from "@/news-radar/sources/google-news";
 import { OPENALEX_URL } from "@/news-radar/sources/openalex";
 import type { SourceId } from "@/news-radar/types";
-import { route } from "./network";
+import { route, routeOrigin } from "./network";
 
 /**
- * Stands in for the News radar's sources: GDELT, Google News RSS, OpenAlex and the Commission's
- * digital-strategy feed. A test publishes what each would return (`newsSources.googleNews(...)`),
- * can make one fail (`down`) or, for GDELT, turn the next requests away as too fast
- * (`throttleGdelt`), and reads back every request made. GDELT refuses a query longer than it
- * takes, as the real one does. `test/setup-env.ts` resets it before
- * each test.
+ * Stands in for the News radar's sources: Google News RSS, OpenAlex, the Commission's
+ * digital-strategy feed, and outlets' own feeds: the default ones, empty until a test fills them,
+ * and any under FEEDS_ORIGIN. A test publishes what each would return
+ * (`newsSources.googleNews(...)`, `newsSources.outletFeed(url, ...)`), can make one fail (`down`,
+ * `failSearches`, `failFeed`), and reads back every request made.
+ * `test/setup-env.ts` resets it before each test.
  */
 
+/** Where the fake outlet feeds live: `${FEEDS_ORIGIN}/lawfare.xml` and so on. */
+export const FEEDS_ORIGIN = "https://feeds.test";
+
 export type FakeArticle = { title: string; url: string; outlet: string; date: string; summary?: string };
-type Failure = "http" | "network" | "hang";
+type Failure = "http" | "network" | "hang" | "page";
 
 const xml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
-/** The notice GDELT sends, as plain text, to a request that comes too soon after another. */
-export const GDELT_THROTTLE_NOTICE = "Please limit requests to one every 5 seconds or contact us for larger queries.";
-
-/** What GDELT answers, with status 200, to a query it will not take. */
-export const GDELT_LENGTH_NOTICE = "Your query was too short or too long.";
-
-/** Longer queries are refused, as by GDELT, whose own limit is a little above QUERY_MAX_CHARS. */
-const GDELT_LONGEST_QUERY = 250;
-
 class FakeNewsSources {
   readonly requests: { source: SourceId; url: URL; userAgent: string | null }[] = [];
-  private published: Record<SourceId, { article: FakeArticle; when?: string }[]> = { gdelt: [], google_news: [], openalex: [], eu_digital: [] };
+  private published: Record<SourceId, { article: FakeArticle; when?: string }[]> = { google_news: [], outlet_feeds: [], openalex: [], eu_digital: [] };
+  private feeds = new Map<string, { format: "rss" | "atom"; articles: FakeArticle[] }>();
   private failures = new Map<SourceId, Failure>();
-  private throttled = 0;
-  private throttleAfter = 0;
+  private failingFeeds = new Map<string, Failure>();
   private failingSearches: { source: SourceId; text: string }[] = [];
 
   reset(): void {
     this.requests.length = 0;
-    this.published = { gdelt: [], google_news: [], openalex: [], eu_digital: [] };
+    this.published = { google_news: [], outlet_feeds: [], openalex: [], eu_digital: [] };
+    this.feeds.clear();
     this.failures.clear();
-    this.throttled = 0;
-    this.throttleAfter = 0;
+    this.failingFeeds.clear();
     this.failingSearches = [];
   }
 
@@ -55,9 +49,22 @@ class FakeNewsSources {
     this.published.google_news.push({ article, when });
   }
 
-  /** GDELT returns `article` for queries that contain `when` (any query if left out). */
-  gdelt(article: FakeArticle, when?: string): void {
-    this.published.gdelt.push({ article, when });
+  /**
+   * The feed at `url` (a path: under FEEDS_ORIGIN) holds `articles`, with `summary` as each one's
+   * description, as RSS unless asked for as Atom. A default feed with nothing published is empty;
+   * any other address answers 404. Returns the feed's address.
+   */
+  outletFeed(url: string, articles: FakeArticle[], format: "rss" | "atom" = "rss"): string {
+    const at = feedKey(url);
+    this.feeds.set(at, { format, articles });
+    return at;
+  }
+
+  /** The feed at `url` (a path: under FEEDS_ORIGIN) fails, as `down` fails a whole source; the others work. */
+  failFeed(url: string, how: Failure = "http"): string {
+    const at = feedKey(url);
+    this.failingFeeds.set(at, how);
+    return at;
   }
 
   /** A paper, with `summary` as its abstract and `outlet` as its journal. */
@@ -69,18 +76,9 @@ class FakeNewsSources {
     this.published.eu_digital.push({ article });
   }
 
-  /** Every request to `source` fails: an error status, a refused connection, or no answer at all. */
+  /** Every request to `source` fails: an error status, a refused connection, no answer at all, or a web page where a feed should be. */
   down(source: SourceId, how: Failure = "http"): void {
     this.failures.set(source, how);
-  }
-
-  /**
-   * The next `count` GDELT requests (`Infinity`: every one) get the plain-text "too fast" notice,
-   * once `after` more have been answered.
-   */
-  throttleGdelt(count = 1, { after = 0 } = {}): void {
-    this.throttled = count;
-    this.throttleAfter = after;
   }
 
   to(source: SourceId): URL[] {
@@ -94,7 +92,7 @@ class FakeNewsSources {
   async handle(source: SourceId, request: Request): Promise<Response> {
     const url = new URL(request.url);
     this.requests.push({ source, url, userAgent: request.headers.get("user-agent") });
-    const failure = this.failures.get(source);
+    const failure = this.failures.get(source) ?? (source === "outlet_feeds" ? this.failingFeeds.get(feedKey(url.href)) : undefined);
     if (failure === "network") throw new TypeError("fetch failed");
     if (failure === "hang") {
       return new Promise((_, reject) =>
@@ -102,32 +100,21 @@ class FakeNewsSources {
       );
     }
     if (failure === "http") return new Response("Service Unavailable", { status: 503 });
+    if (failure === "page") return new Response("<html><body>Please solve this puzzle to continue</body></html>", { headers: { "Content-Type": "text/html" } });
     const query = url.searchParams.get(source === "openalex" ? "search" : "q") ?? "";
     if (this.failingSearches.some((f) => f.source === source && query.includes(f.text))) {
       return new Response("Service Unavailable", { status: 503 });
     }
     switch (source) {
-      case "gdelt":
-        if (this.throttleAfter > 0) this.throttleAfter--;
-        else if (this.throttled > 0) {
-          this.throttled--;
-          return new Response(GDELT_THROTTLE_NOTICE, { status: 429, headers: { "Content-Type": "text/plain" } });
-        }
-        if ((url.searchParams.get("query") ?? "").length > GDELT_LONGEST_QUERY) {
-          return new Response(GDELT_LENGTH_NOTICE, { headers: { "Content-Type": "text/plain" } });
-        }
-        return Response.json({
-          articles: this.matching(source, url.searchParams.get("query") ?? "").map((a) => ({
-            url: a.url,
-            title: a.title,
-            domain: a.outlet,
-            seendate: a.date.replace(/[-:]/g, "").replace(/\.\d+/, "").slice(0, 15) + "Z",
-          })),
-        });
+      case "outlet_feeds": {
+        const feed = this.feeds.get(feedKey(url.href)) ?? (DEFAULT_FEEDS.has(feedKey(url.href)) ? { format: "rss" as const, articles: [] } : null);
+        if (!feed) return new Response("Not Found", { status: 404 });
+        return feed.format === "atom" ? atom(feed.articles) : rss(feed.articles, "outlet");
+      }
       case "google_news":
-        return rss(this.matching(source, url.searchParams.get("q") ?? ""), true);
+        return rss(this.matching(source, url.searchParams.get("q") ?? ""), "google");
       case "eu_digital":
-        return rss(this.published.eu_digital.map((p) => p.article), false);
+        return rss(this.published.eu_digital.map((p) => p.article), "commission");
       case "openalex":
         return Response.json({
           results: this.matching(source, url.searchParams.get("search") ?? "").map((a, i) => ({
@@ -143,13 +130,23 @@ class FakeNewsSources {
   }
 }
 
-/** An RSS feed as each source writes it: Google News appends " - Outlet" to titles and names the outlet in <source>. */
-function rss(articles: FakeArticle[], google: boolean): Response {
+/**
+ * An RSS feed as each source writes it: Google News appends " - Outlet" to titles and names the
+ * outlet in <source>; the Commission's description repeats the title and a date before the
+ * summary; an outlet's own feed has just the summary.
+ */
+function rss(articles: FakeArticle[], style: "google" | "commission" | "outlet"): Response {
+  const description = (a: FakeArticle) =>
+    style === "google"
+      ? `<a href="${a.url}">${a.title}</a>&nbsp;<font>${a.outlet}</font>`
+      : style === "commission"
+        ? `<span>${a.title}</span> <time>Mon, 11/23/2026 - 09:00</time> <p>${a.summary ?? ""}</p>`
+        : `<p>${a.summary ?? ""}</p>`;
   const items = articles
     .map(
-      (a) => `<item><title>${xml(google ? `${a.title} - ${a.outlet}` : a.title)}</title><link>${xml(a.url)}</link><pubDate>${new Date(a.date).toUTCString()}</pubDate>` +
-        `<description>${xml(google ? `<a href="${a.url}">${a.title}</a>&nbsp;<font>${a.outlet}</font>` : `<span>${a.title}</span> <time>Mon, 11/23/2026 - 09:00</time> <p>${a.summary ?? ""}</p>`)}</description>` +
-        (google ? `<source url="https://${a.outlet.toLowerCase().replace(/\s+/g, "")}.example">${xml(a.outlet)}</source>` : "") +
+      (a) => `<item><title>${xml(style === "google" ? `${a.title} - ${a.outlet}` : a.title)}</title><link>${xml(a.url)}</link><pubDate>${new Date(a.date).toUTCString()}</pubDate>` +
+        `<description>${xml(description(a))}</description>` +
+        (style === "google" ? `<source url="https://${a.outlet.toLowerCase().replace(/\s+/g, "")}.example">${xml(a.outlet)}</source>` : "") +
         `</item>`,
     )
     .join("");
@@ -158,8 +155,31 @@ function rss(articles: FakeArticle[], google: boolean): Response {
   });
 }
 
+const feedKey = (url: string) => {
+  const { origin, pathname } = new URL(url, FEEDS_ORIGIN);
+  return origin + pathname;
+};
+
+const DEFAULT_FEEDS = new Set(DEFAULT_SETTINGS.feeds.map((f) => feedKey(f.url)));
+
+/** An Atom feed, each entry with an alternate link, a published date and a summary. */
+function atom(articles: FakeArticle[]): Response {
+  const entries = articles
+    .map(
+      (a) =>
+        `<entry><title type="html">${xml(a.title)}</title><link rel="replies" href="${xml(a.url)}#comments"/><link rel="alternate" href="${xml(a.url)}"/>` +
+        `<id>${xml(a.url)}</id><published>${new Date(a.date).toISOString()}</published><updated>${new Date(a.date).toISOString()}</updated>` +
+        `<summary type="html">${xml(`<p>${a.summary ?? ""}</p>`)}</summary></entry>`,
+    )
+    .join("");
+  return new Response(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Feed</title>${entries}</feed>`, {
+    headers: { "Content-Type": "application/atom+xml" },
+  });
+}
+
 export const newsSources = new FakeNewsSources();
-route(GDELT_URL, (request) => newsSources.handle("gdelt", request));
 route(GOOGLE_NEWS_URL, (request) => newsSources.handle("google_news", request));
+routeOrigin(FEEDS_ORIGIN, (request) => newsSources.handle("outlet_feeds", request));
+for (const feed of DEFAULT_SETTINGS.feeds) route(feed.url, (request) => newsSources.handle("outlet_feeds", request));
 route(OPENALEX_URL, (request) => newsSources.handle("openalex", request));
 route(EU_DIGITAL_URL, (request) => newsSources.handle("eu_digital", request));

@@ -6,8 +6,8 @@ import { failureReason, runNewsRadar, type RunResult } from "./run";
 import { isRunning } from "./view";
 
 /**
- * Starting a News radar run, weekly or by hand. A run can take minutes (GDELT turns requests away
- * when busy), longer than a Netlify function answering a request may take, so on Netlify the run
+ * Starting a News radar run, weekly or by hand. A run can take as long as a source may
+ * (SOURCE_BUDGET_MS), longer than a Netlify function answering a request may take, so on Netlify the run
  * happens in a background function, which has 15 minutes: this makes the run's row, so the admin
  * page shows it running at once, and hands it to netlify/functions/news-radar-run.mts. Off
  * Netlify (local dev, tests) there is no time limit, and the run happens here.
