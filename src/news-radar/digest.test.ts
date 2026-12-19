@@ -43,6 +43,17 @@ describe("digestEmail", () => {
     expect(email([item(1)], 2).bodyHtml).toContain("2 items seen before were found again and are still relevant.");
   });
 
+  it("puts the AI Summary on top, or a line saying it could not be made", () => {
+    const summary = { enough: false, bottomLine: "Too little this week.", entries: [], watch: [], itemCount: 1, model: "m", usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 } };
+    const made = digestEmail({ fresh: [item(1)], seenBefore: 0, topics: DEFAULT_SETTINGS.topics, failures: [], now: NOW, summary }).bodyHtml;
+    expect(made.indexOf("AI Summary")).toBeLessThan(made.indexOf("1 new item this week."));
+    expect(made).toContain("Too little this week.");
+    const failed = digestEmail({ fresh: [item(1)], seenBefore: 0, topics: DEFAULT_SETTINGS.topics, failures: [], now: NOW, summary: "failed" }).bodyHtml;
+    expect(failed).toContain("The AI Summary could not be made this week");
+    expect(failed).toContain("Item 1<");
+    expect(email([item(1)]).bodyHtml).not.toContain("AI Summary");
+  });
+
   it("only links http and https addresses", () => {
     expect(safeHref("https://a.test")).toBe("https://a.test");
     expect(safeHref("HTTP://a.test")).toBe("HTTP://a.test");

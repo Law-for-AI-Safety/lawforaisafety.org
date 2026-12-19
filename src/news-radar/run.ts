@@ -1,7 +1,9 @@
 import { isProductionDeploy } from "@/lib/deploy-context";
 import { sendNewsRadarDigestEmail } from "@/lib/email";
 import { EMAIL_SENT, finishRun, getNewsRadarSettings, recordFound, runDigest, startRun, type FoundItem } from "@/lib/news-radar-store";
-import { digestEmail } from "./digest";
+import { makeBriefing } from "./briefing";
+import type { StoredBriefing } from "./briefing-types";
+import { DIGEST_CAP, digestEmail } from "./digest";
 import { normaliseUrl, storyKey, titleKey } from "./normalise";
 import { keywordScorer, type Scorer } from "./score";
 import { SOURCES } from "./sources";
@@ -22,6 +24,9 @@ import type { NewsRadarSettings, SourceAdapter, SourceOutcome } from "./types";
 /** How far back each run looks: a week, so weekly runs overlap at their edges. */
 export const LOOKBACK_DAYS = 7;
 
+/** The background function's time (Netlify stops it at 15 minutes), less a margin to send the email and record the run. */
+export const RUN_TIME_LIMIT_MS = 14 * 60_000;
+
 /** Time each source has before its requests are abandoned. */
 export const SOURCE_BUDGET_MS = 60_000;
 
@@ -39,6 +44,8 @@ export type RunOptions = {
   sleep?: (ms: number) => Promise<void>;
   /** Time every source has, in place of each one's own. */
   budgetMs?: number;
+  /** The run's own time, in place of RUN_TIME_LIMIT_MS. */
+  timeLimitMs?: number;
 };
 
 export type RunResult = { runId: string; sources: SourceOutcome[]; newCount: number; seenCount: number; email: string | null };
@@ -166,22 +173,38 @@ export function mergeFound(found: FoundItem[]): FoundItem[] {
   return merged;
 }
 
-/** What happened to the weekly email, as the admin page says it. */
-async function sendDigest(runId: string, settings: NewsRadarSettings, sources: SourceOutcome[], now: Date): Promise<string> {
-  if (!isProductionDeploy()) return "Not sent: only the production site sends the weekly email.";
-  if (!settings.recipient) return "Not sent: no recipient is set in the News radar settings.";
-  const { fresh, seenBefore } = await runDigest(runId, now);
-  const { subject, bodyHtml } = digestEmail({ fresh, seenBefore, topics: settings.topics, failures: sources.filter((s) => !s.ok), now });
+type DigestOutcome = { email: string; aiSummary: StoredBriefing | null; aiSummaryError: string | null };
+
+/**
+ * Sends the weekly email, with the AI Summary on top when one could be made (briefing.ts), and
+ * says what happened to both, as the admin page shows it. The summary is made from the items the
+ * email lists plus whatever the team marked Useful since the last email; when it cannot be made
+ * the email goes out without it, saying so in a line.
+ */
+async function sendDigest(runId: string, settings: NewsRadarSettings, sources: SourceOutcome[], now: Date, deadline: number): Promise<DigestOutcome> {
+  const none = { aiSummary: null, aiSummaryError: null };
+  if (!isProductionDeploy()) return { email: "Not sent: only the production site sends the weekly email.", ...none };
+  if (!settings.recipient) return { email: "Not sent: no recipient is set in the News radar settings.", ...none };
+  const { fresh, seenBefore, useful } = await runDigest(runId, now);
+  const top = fresh.slice(0, DIGEST_CAP);
+  const picked = [...top, ...fresh.filter((item) => item.state === "useful" && !top.includes(item)), ...useful];
+  // Only in what the sources left of the run's time, so the email always goes out before
+  // Netlify stops the function.
+  const made = await makeBriefing(picked, now, { deadline });
+  const outcome = { aiSummary: made?.ok ? made.briefing : null, aiSummaryError: made && !made.ok ? made.reason : null };
+  const summary = made === null ? null : made.ok ? made.briefing : "failed";
+  const { subject, bodyHtml } = digestEmail({ fresh, seenBefore, topics: settings.topics, failures: sources.filter((s) => !s.ok), now, summary });
   try {
     await sendNewsRadarDigestEmail(settings.recipient, subject, bodyHtml);
-    return EMAIL_SENT;
+    return { email: EMAIL_SENT, ...outcome };
   } catch (err) {
     console.error("[news-radar] Weekly email failed", err);
-    return "Not sent: Brevo refused it. See the function log.";
+    return { email: "Not sent: Brevo refused it. See the function log.", ...outcome };
   }
 }
 
 export async function runNewsRadar(options: RunOptions): Promise<RunResult> {
+  const deadline = Date.now() + (options.timeLimitMs ?? RUN_TIME_LIMIT_MS);
   const now = options.now ?? new Date();
   const runId = options.runId ?? (await startRun(options.trigger, options.triggeredBy ?? null, now));
   let sources: SourceOutcome[] = [];
@@ -196,8 +219,9 @@ export async function runNewsRadar(options: RunOptions): Promise<RunResult> {
     sources = asked.map((a) => a.outcome);
     const { added, seenBefore } = await recordFound(runId, now, mergeFound(asked.flatMap((a) => a.found)));
     Object.assign(counts, { newCount: added, seenCount: seenBefore });
-    const email = (options.sendDigest ?? options.trigger === "schedule") ? await sendDigest(runId, settings, sources, now) : null;
-    await finishRun(runId, { sources, ...counts, email });
+    const digest = (options.sendDigest ?? options.trigger === "schedule") ? await sendDigest(runId, settings, sources, now, deadline) : null;
+    const email = digest?.email ?? null;
+    await finishRun(runId, { sources, ...counts, email, aiSummary: digest?.aiSummary ?? null, aiSummaryError: digest?.aiSummaryError ?? null });
     return { runId, sources, ...counts, email };
   } catch (err) {
     // Recorded so the admin page says the run failed rather than showing it running for ever. Its

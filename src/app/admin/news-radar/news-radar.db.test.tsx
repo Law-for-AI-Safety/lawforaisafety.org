@@ -338,6 +338,51 @@ describe("the items page", () => {
     expect(screen.getAllByRole("link", { name: /^Item/ })).toHaveLength(2);
   });
 
+  it("shows the latest AI Summary above the items, and what it cost or why it was not made", async () => {
+    const link = { url: "https://news.test/1", title: "Item 1", outlet: "News" };
+    const briefing = {
+      enough: true,
+      bottomLine: "A first AI Act fine is the main development.",
+      entries: [
+        { headline: "First AI Act fine", happened: "A fine was issued.", why: "It tests enforcement.", update: true, outlook: { text: "Appeal follows.", likelihood: "likely" as const, confidence: "low" as const }, link },
+        { headline: "Second story", happened: "Something else.", why: "Less important.", update: false, outlook: null, link: { ...link, outlet: "" } },
+      ],
+      watch: [{ date: "20 January 2027", what: "Consultation closes", link }],
+      itemCount: 2,
+      model: "claude-opus-5-5",
+      usage: { inputTokens: 4000, outputTokens: 3000, costUsd: 0.076 },
+    };
+    const runId = await seedRun(MONDAY, [found(1)]);
+    await db.update(newsRadarRuns).set({ aiSummary: briefing, email: EMAIL_SENT }).where(eq(newsRadarRuns.id, runId));
+    // A later summary whose email Brevo refused was never seen by the team, and one from a run by
+    // hand is not a weekly email, so neither is the one shown.
+    const unsent = await seedRun(new Date("2026-12-01T06:00:00Z"), []);
+    await db.update(newsRadarRuns).set({ aiSummary: { ...briefing, bottomLine: "Never sent." }, email: "Not sent: Brevo refused it. See the function log." }).where(eq(newsRadarRuns.id, unsent));
+    const byHand = await seedRun(new Date("2026-12-02T06:00:00Z"), []);
+    await db.update(newsRadarRuns).set({ trigger: "manual", aiSummary: { ...briefing, bottomLine: "A test send." }, email: EMAIL_SENT }).where(eq(newsRadarRuns.id, byHand));
+    await signInAs("admin");
+    render(await page());
+    const summary = within(screen.getByRole("region", { name: "AI Summary" }));
+    expect(summary.getByText(/From the weekly email of 30 Nov 2026: drafted by AI \(Claude\), without review, from the items in that email/)).toBeInTheDocument();
+    expect(summary.getByText("A first AI Act fine is the main development.")).toBeInTheDocument();
+    expect(screen.queryByText("Never sent.")).not.toBeInTheDocument();
+    expect(screen.queryByText("A test send.")).not.toBeInTheDocument();
+    expect(summary.getByText("1. Update: First AI Act fine")).toBeInTheDocument();
+    expect(summary.getAllByRole("link", { name: "News" }).map((a) => a.getAttribute("href"))).toEqual(["https://news.test/1", "https://news.test/1"]);
+    expect(summary.getByRole("link", { name: "Item 1" })).toHaveAttribute("href", "https://news.test/1");
+    expect(summary.getByText(/Appeal follows\. \(likely; low confidence\)/)).toBeInTheDocument();
+    expect(summary.getByText(/20 January 2027: Consultation closes/)).toBeInTheDocument();
+    expect(screen.getByText(/^AI Summary: made by claude-opus-5-5 from 2 items/)).toBeInTheDocument();
+    cleanup();
+
+    // A later run whose summary failed: the last good one stays, and the box says why.
+    const later = await seedRun(NEXT_MONDAY, [found(2)]);
+    await db.update(newsRadarRuns).set({ aiSummaryError: "Claude declined to write it" }).where(eq(newsRadarRuns.id, later));
+    render(await page());
+    expect(screen.getByText("AI Summary: not made: Claude declined to write it")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "AI Summary" })).toBeInTheDocument();
+  });
+
   it("says the radar has not run yet", async () => {
     await signInAs("admin");
     render(await page());
@@ -436,15 +481,18 @@ describe("the settings page", () => {
     await userEvent.type(added.getByLabelText("Topic name"), "Deepfake rulings");
     await userEvent.type(added.getByLabelText(/^Search terms/), "deepfake ruling");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Give each topic at least one include keyword."));
+    // Saving goes through the server action and the database, which can take over waitFor's
+    // default second on a loaded machine.
+    const SAVE_MS = { timeout: 5000 };
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Give each topic at least one include keyword."), SAVE_MS);
     await userEvent.type(added.getByLabelText(/^Include keywords/), "deepfake{enter}ruling");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved."));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved."), SAVE_MS);
     // Renamed and saved again without reloading, the new topic keeps the id it was given.
     const renamed = within(screen.getByRole("region", { name: "Deepfake rulings" }));
     await userEvent.type(renamed.getByLabelText("Topic name"), " and synthetic media");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(async () => expect((await getNewsRadarSettings()).topics.at(-1)?.name).toBe("Deepfake rulings and synthetic media"));
+    await waitFor(async () => expect((await getNewsRadarSettings()).topics.at(-1)?.name).toBe("Deepfake rulings and synthetic media"), SAVE_MS);
 
     const saved = await getNewsRadarSettings();
     expect(saved.recipient).toBe("group@example.org");
