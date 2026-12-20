@@ -191,19 +191,47 @@ async function recordIn(tx: Tx, runId: string, now: Date, found: FoundItem[]): P
 
 export type ItemFilter = { topic?: string; source?: SourceId | RetiredSourceId; state?: ItemState };
 
-/** Items for the admin page, newest first. */
-export async function listItems(filter: ItemFilter = {}, limit = 500): Promise<NewsRadarItem[]> {
+function itemConditions(filter: ItemFilter) {
   const conditions = [
     filter.state ? eq(newsRadarItems.state, filter.state) : undefined,
     filter.topic ? sql`${filter.topic} = any(${newsRadarItems.topics})` : undefined,
     filter.source ? sql`${filter.source} = any(${newsRadarItems.sources})` : undefined,
   ].filter((c) => c !== undefined);
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+/** Items for the admin page, newest first. */
+export async function listItems(filter: ItemFilter = {}, limit = 500): Promise<NewsRadarItem[]> {
   return db
     .select()
     .from(newsRadarItems)
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .where(itemConditions(filter))
     .orderBy(desc(newsRadarItems.firstSeenAt), desc(newsRadarItems.score))
     .limit(limit);
+}
+
+export type StoryCounts = Record<ItemState | "all", number>;
+
+/**
+ * How many entries the admin page shows in each state, and in all states, under a topic and
+ * source filter: stories, as groupByWeek counts them (one per story and week first seen, its
+ * other outlets' copies shown with it), not items.
+ */
+export async function countStories(filter: Omit<ItemFilter, "state"> = {}): Promise<StoryCounts> {
+  // Postgres weeks start on Monday, as weekStart's do.
+  const story = sql`(date_trunc('week', ${newsRadarItems.firstSeenAt} at time zone 'UTC'), ${newsRadarItems.storyKey})`;
+  const where = itemConditions(filter);
+  const [byState, [all]] = await Promise.all([
+    db
+      .select({ state: newsRadarItems.state, n: sql<number>`count(distinct ${story})::int` })
+      .from(newsRadarItems)
+      .where(where)
+      .groupBy(newsRadarItems.state),
+    db.select({ n: sql<number>`count(distinct ${story})::int` }).from(newsRadarItems).where(where),
+  ]);
+  const counts: StoryCounts = { new: 0, useful: 0, dismissed: 0, all: all.n };
+  for (const row of byState) counts[row.state] = row.n;
+  return counts;
 }
 
 /** Items first seen on or after `since` and before `until`, newest first, for the News radar API. */
