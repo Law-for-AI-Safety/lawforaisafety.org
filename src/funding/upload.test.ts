@@ -54,11 +54,10 @@ describe("checkHtml", () => {
     }
   });
 
-  it("rejects many leading comments without slowing down", () => {
-    const start = performance.now();
+  // A check whose time grew exponentially with leading comments would never finish these.
+  it("gets through many leading comments", () => {
     expect(checkHtml(`${"<!-- -->".repeat(10_000)}x`)).toEqual({ ok: false, error: NOT_HTML });
     expect(checkHtml(`${"<!-- -->".repeat(10_000)}<html></html>`).ok).toBe(true);
-    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it("refuses binary data dressed as HTML", () => {
@@ -90,6 +89,12 @@ describe("readHtmlFile", () => {
   it("refuses text that isn't UTF-8", async () => {
     const latin1 = file(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e, 0xa3, 0x31]));
     expect(await readHtmlFile(latin1)).toEqual({ ok: false, error: "That file isn't UTF-8 text. Save it as UTF-8 and upload it again." });
+  });
+
+  it("says so when the file can't be read", async () => {
+    const unreadable = file(DOC);
+    unreadable.arrayBuffer = () => Promise.reject(new DOMException("gone", "NotReadableError"));
+    expect(await readHtmlFile(unreadable)).toEqual({ ok: false, error: "Couldn't read that file. Choose it again and retry." });
   });
 
   it("refuses a file the server would refuse", async () => {

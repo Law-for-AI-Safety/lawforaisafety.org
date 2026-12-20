@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCOUNT_ITEMS, NAV_ITEMS, activeHref, visibleTo, type AdminAccess } from "./nav";
+import { ACCOUNT_ITEMS, NAV_ITEMS, activeHref, groupLinks, visibleTo, type AdminAccess, type AdminNavItem } from "./nav";
 
 const NOBODY: AdminAccess = { tech: false, tracker: false, opportunities: false, cmsEdit: false };
 const EVERYTHING: AdminAccess = { tech: true, tracker: true, opportunities: true, cmsEdit: true };
@@ -31,5 +31,23 @@ describe("visibleTo", () => {
   it("shows someone with every kind of access everything", () => {
     expect(visibleTo(NAV_ITEMS, EVERYTHING)).toEqual(NAV_ITEMS);
     expect(visibleTo(ACCOUNT_ITEMS, EVERYTHING)).toEqual(ACCOUNT_ITEMS);
+  });
+});
+
+describe("groupLinks", () => {
+  const items: AdminNavItem[] = [
+    { group: "Work", href: "/admin/b", label: "B", count: { key: "myOverdueTasks", label: "overdue", urgent: true } },
+    { group: "Review", href: "/admin/a", label: "A", count: { key: "collaboration", label: "waiting" } },
+  ];
+
+  it("puts the links in their groups, in the groups' order, and leaves out a group with none", () => {
+    expect(groupLinks(items, [2, null])).toEqual([
+      { name: "Review", links: [{ href: "/admin/a", label: "A" }] },
+      { name: "Work", links: [{ href: "/admin/b", label: "B", count: { value: 2, label: "overdue", urgent: true } }] },
+    ]);
+  });
+
+  it("shows no count at zero", () => {
+    expect(groupLinks(items.slice(1), [0])).toEqual([{ name: "Review", links: [{ href: "/admin/a", label: "A" }] }]);
   });
 });

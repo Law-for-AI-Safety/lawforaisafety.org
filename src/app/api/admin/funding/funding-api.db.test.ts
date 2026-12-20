@@ -3,6 +3,7 @@ import { adminAuditLog, adminSessions, fundingDocuments } from "@/drizzle/schema
 import { db } from "@/lib/db";
 import { startAdminSession } from "@/lib/session";
 import { MAX_HTML_BYTES } from "@/funding/upload";
+import { ACTION_LABELS } from "@/app/admin/(protected)/audit/labels";
 import { cookieJar } from "../../../../../test/next-headers";
 import { POST } from "./route";
 import { DELETE, PUT } from "./[id]/route";
@@ -110,6 +111,28 @@ describe("POST /api/admin/funding", () => {
     expect(await declared.json()).toEqual({ error: "That file is too big. The most it can be is 2.0 MB." });
     expect(await db.select().from(fundingDocuments)).toEqual([]);
   });
+
+  it("stops reading a body sent without a length once it passes the cap", async () => {
+    await signIn();
+    let sent = 0;
+    const chunk = new TextEncoder().encode(" ".repeat(64 * 1024));
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const response = await POST(new Request(BASE, { method: "POST", body: endless, duplex: "half" } as RequestInit));
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThan(6 * MAX_HTML_BYTES);
+  });
+
+  it("refuses a body that can't be read", async () => {
+    await signIn();
+    const broken = new ReadableStream<Uint8Array>({ pull: (controller) => controller.error(new Error("connection reset")) });
+    const response = await POST(new Request(BASE, { method: "POST", body: broken, duplex: "half" } as RequestInit));
+    expect(response.status).toBe(400);
+  });
 });
 
 describe("PUT /api/admin/funding/[id]", () => {
@@ -123,7 +146,7 @@ describe("PUT /api/admin/funding/[id]", () => {
     expect(await response.json()).toEqual({ id });
     const [row] = await db.select().from(fundingDocuments);
     expect(row).toMatchObject({ id, title: "Budget v2", html: newer, createdBy: "reviewer@example.com", updatedBy: "other@example.com" });
-    expect(row.updatedAt.getTime()).toBeGreaterThanOrEqual(row.createdAt.getTime());
+    expect(row.updatedAt.getTime()).toBeGreaterThan(row.createdAt.getTime());
     expect((await audit()).map((r) => [r.actorEmail, r.action])).toEqual(
       expect.arrayContaining([["other@example.com", "funding_document_replace"]]),
     );
@@ -142,6 +165,16 @@ describe("PUT /api/admin/funding/[id]", () => {
     expect((await PUT(send("PUT", `${BASE}/${MISSING}`, form("A")), params(MISSING))).status).toBe(404);
     expect((await PUT(send("PUT", `${BASE}/nope`, form("A")), params("nope"))).status).toBe(404);
     expect(await audit()).toEqual([]);
+  });
+});
+
+describe("the audit log page", () => {
+  it("names each funding action", () => {
+    expect([ACTION_LABELS.funding_document_upload, ACTION_LABELS.funding_document_replace, ACTION_LABELS.funding_document_delete]).toEqual([
+      "Uploaded a funding document",
+      "Replaced a funding document",
+      "Deleted a funding document",
+    ]);
   });
 });
 

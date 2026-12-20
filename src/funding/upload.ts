@@ -5,7 +5,7 @@
  * once opened is contained by the sandbox it is served in, not by anything here.
  */
 
-/** The largest document accepted. A self-contained budget page is a few tens of kilobytes. */
+/** The largest document accepted. */
 export const MAX_HTML_BYTES = 2 * 1024 * 1024;
 export const MAX_TITLE_LENGTH = 200;
 
@@ -63,9 +63,15 @@ export async function readHtmlFile(file: File | null | undefined): Promise<Check
   if (!HTML_NAME.test(file.name) || !HTML_TYPES.has(file.type.toLowerCase())) {
     return { ok: false, error: "That isn't an HTML file. Upload a .html file." };
   }
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch {
+    return { ok: false, error: "Couldn't read that file. Choose it again and retry." };
+  }
   let html: string;
   try {
-    html = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    html = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return { ok: false, error: "That file isn't UTF-8 text. Save it as UTF-8 and upload it again." };
   }

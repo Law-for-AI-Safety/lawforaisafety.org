@@ -45,7 +45,7 @@ export async function insertFundingDocument(entry: { title: string; html: string
 export async function replaceFundingDocument(id: string, entry: { title: string; html: string; by: string }): Promise<boolean> {
   const rows = await db
     .update(fundingDocuments)
-    .set({ title: entry.title, html: entry.html, updatedBy: entry.by, updatedAt: new Date() })
+    .set({ title: entry.title, html: entry.html, updatedBy: entry.by, updatedAt: sql`now()` })
     .where(eq(fundingDocuments.id, id))
     .returning({ id: fundingDocuments.id });
   return rows.length > 0;

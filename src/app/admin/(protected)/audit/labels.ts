@@ -1,0 +1,23 @@
+/** How the audit log page names each action; an action missing here shows by its raw name. */
+export const ACTION_LABELS: Record<string, string> = {
+  login: "Logged in",
+  approve: "Approved an application",
+  reject: "Rejected an application",
+  erase: "Erased data",
+  signup_toggle: "Changed public signup",
+  red_lines_toggle: "Changed Red Lines applications",
+  cms_role_change: "Changed a website editor's access",
+  cms_draft_save: "Edited a page draft",
+  cms_draft_discard: "Discarded a page draft",
+  cms_publish: "Tried to publish a page",
+  sessions_end: "Ended someone's sessions",
+  newsletter_schedule: "Scheduled a newsletter",
+  newsletter_send_now: "Sent a newsletter",
+  newsletter_reschedule: "Rescheduled a newsletter",
+  newsletter_cancel: "Cancelled a scheduled newsletter",
+  newsletter_web_publish: "Put a newsletter on the website",
+  newsletter_web_unpublish: "Took a newsletter off the website",
+  funding_document_upload: "Uploaded a funding document",
+  funding_document_replace: "Replaced a funding document",
+  funding_document_delete: "Deleted a funding document",
+};
