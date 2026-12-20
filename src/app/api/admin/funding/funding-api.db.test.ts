@@ -87,7 +87,7 @@ describe("POST /api/admin/funding", () => {
     expect(await refused(form("A", null))).toBe("Choose an HTML file to upload.");
     expect(await refused(form("A", 42))).toBe("Choose an HTML file to upload.");
     expect(await refused(form("A", "<html>\u0000</html>"))).toBe("That file contains binary data, so it isn't an HTML document.");
-    expect(await refused(form("A", "%PDF-1.7"))).toBe("That file doesn't start like an HTML document (<!DOCTYPE html> or <html>).");
+    expect(await refused(form("A", "%PDF-1.7"))).toBe("That file doesn't start like an HTML document (<!DOCTYPE html>, <html>, <head>, <meta> or <title>).");
     expect(await db.select().from(fundingDocuments)).toEqual([]);
     expect(await audit()).toEqual([]);
   });

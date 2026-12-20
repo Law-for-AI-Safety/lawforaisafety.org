@@ -80,7 +80,7 @@ describe("the list", () => {
     await userEvent.type(screen.getByLabelText("Title"), "Not a page");
     await userEvent.upload(screen.getByLabelText("HTML file"), htmlFile("just text"));
     await userEvent.click(screen.getByRole("button", { name: "Upload document" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("That file doesn't start like an HTML document (<!DOCTYPE html> or <html>).");
+    expect((await screen.findByRole("alert")).textContent).toBe("That file doesn't start like an HTML document (<!DOCTYPE html>, <html>, <head>, <meta> or <title>).");
     expect(await db.select().from(fundingDocuments)).toEqual([]);
     expect(navigation.push).not.toHaveBeenCalled();
   });

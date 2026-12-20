@@ -19,7 +19,11 @@ export function checkTitle(value: unknown): Checked<{ title: string }> {
   return { ok: true, title };
 }
 
-const HTML_OPENING = /^<(?:!doctype\s+html|html)[\s>]/i;
+/**
+ * The tags an HTML document may open with. A page saved as a fragment (no doctype or <html>,
+ * starting at <meta charset> or <title>) is one browsers render fine, so it is taken too.
+ */
+const HTML_OPENING = /^<(?:!doctype\s+html|html|head|meta|title|link|style|body)[\s/>]/i;
 
 /**
  * Whether the text starts like an HTML document, once any byte-order mark, whitespace and
@@ -36,12 +40,14 @@ function startsLikeHtml(text: string): boolean {
   return HTML_OPENING.test(rest);
 }
 
+const NOT_HTML = "That file doesn't start like an HTML document (<!DOCTYPE html>, <html>, <head>, <meta> or <title>).";
+
 /** The document's text, or the reason it isn't an HTML document we'll take. */
 export function checkHtml(value: unknown): Checked<{ html: string; bytes: number }> {
   if (typeof value !== "string" || value === "") return { ok: false, error: "Choose an HTML file to upload." };
   const bytes = new TextEncoder().encode(value).length;
   if (bytes > MAX_HTML_BYTES) return { ok: false, error: `That file is ${megabytes(bytes)}. The most it can be is ${megabytes(MAX_HTML_BYTES)}.` };
-  if (!startsLikeHtml(value)) return { ok: false, error: "That file doesn't start like an HTML document (<!DOCTYPE html> or <html>)." };
+  if (!startsLikeHtml(value)) return { ok: false, error: NOT_HTML };
   if (value.includes("\u0000")) return { ok: false, error: "That file contains binary data, so it isn't an HTML document." };
   return { ok: true, html: value, bytes };
 }

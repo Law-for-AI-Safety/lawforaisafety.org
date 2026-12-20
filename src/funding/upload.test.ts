@@ -3,7 +3,7 @@ import { checkHtml, checkTitle, MAX_HTML_BYTES, megabytes, readHtmlFile } from "
 
 const file = (body: BlobPart, name = "budget.html", type = "text/html") => new File([body], name, { type });
 const DOC = "<!DOCTYPE html><html><body><p>Budget</p></body></html>";
-const NOT_HTML = "That file doesn't start like an HTML document (<!DOCTYPE html> or <html>).";
+const NOT_HTML = "That file doesn't start like an HTML document (<!DOCTYPE html>, <html>, <head>, <meta> or <title>).";
 
 describe("checkTitle", () => {
   it("trims the title", () => {
@@ -27,6 +27,13 @@ describe("checkHtml", () => {
     expect(checkHtml("\uFEFF\n<!-- budget -->\n<!doctype html>\n<html></html>").ok).toBe(true);
   });
 
+  it("takes a page saved without a doctype or <html>, starting at its head's tags", () => {
+    expect(checkHtml('<meta charset="utf-8">\n<title>Middle Powers IT budget</title>\n<style>td{}</style>').ok).toBe(true);
+    for (const opening of ["<head>", "<meta/>", "<title>", '<link rel="stylesheet">', "<style>", "<body>", "<!-- x -->\n<META charset=utf-8>"]) {
+      expect(checkHtml(`${opening}…`).ok).toBe(true);
+    }
+  });
+
   it("counts size in bytes, not characters", () => {
     expect(checkHtml(`${DOC}£`)).toMatchObject({ ok: true, bytes: DOC.length + 2 });
   });
@@ -42,7 +49,7 @@ describe("checkHtml", () => {
   });
 
   it("refuses text that doesn't start like an HTML document", () => {
-    for (const value of ["Just some text", "<svg><script>alert(1)</script></svg>", "<htmlx>", "%PDF-1.7", "<!-- never closed <html>"]) {
+    for (const value of ["Just some text", "<svg><script>alert(1)</script></svg>", "<htmlx>", "<metadata>", "<div>", "%PDF-1.7", "<!-- never closed <html>"]) {
       expect(checkHtml(value)).toEqual({ ok: false, error: NOT_HTML });
     }
   });
