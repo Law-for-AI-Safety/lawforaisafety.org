@@ -26,6 +26,8 @@ import {
 import NewslettersPage from "./page";
 import NewsletterPage from "./[id]/page";
 
+import { claimSubmitted } from "@/lib/newsletter-store";
+
 vi.mock("next/headers", () => import("../../../../../test/next-headers"));
 
 /**
@@ -351,6 +353,23 @@ describe("an interrupted hand-over", () => {
     expect(await recoverNewsletter(id)).toEqual({ ok: true });
     expect(await row(id)).toMatchObject({ state: "draft", webSlug: null });
     expect(await isUp()).toBe(false);
+  });
+
+  it("takes a sent issue down when a reopen interrupted after its claim is settled with no campaign in Brevo", async () => {
+    const { id, version } = await draft();
+    await setNewsletterOnWebsite(id, true);
+    await send(id, version);
+    expect(await isUp()).toBe(true);
+    // The reopen claimed the issue, then its request died before Brevo was asked.
+    await claimSubmitted(id);
+    brevo.campaigns.length = 0;
+    indexNow.reset();
+
+    vi.setSystemTime(STUCK);
+    expect(await recoverNewsletter(id)).toEqual({ ok: true });
+    expect(await row(id)).toMatchObject({ state: "draft", brevoCampaignId: null });
+    expect(await isUp()).toBe(false);
+    expect(indexNow.urls()).toEqual([PAGE, LIST]);
   });
 
   it("says so when ticking can't give the issue its website address, and records the tick", async () => {
