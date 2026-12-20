@@ -53,6 +53,7 @@ export const NAV_ITEMS: AdminNavItem[] = [
     show: (a) => a.tracker,
     count: { key: "myOverdueTasks", label: "of your tasks overdue", urgent: true },
   },
+  { group: "Work", href: "/admin/funding", label: "Funding" },
 ];
 
 /** The account menu at the foot of the sidebar, above Log out. */
