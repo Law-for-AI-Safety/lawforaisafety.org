@@ -19,15 +19,29 @@ export function checkTitle(value: unknown): Checked<{ title: string }> {
   return { ok: true, title };
 }
 
-/** How an HTML document starts, once any byte-order mark, whitespace and comments are skipped. */
-const HTML_START = /^\uFEFF?(?:\s|<!--[\s\S]*?-->)*<(?:!doctype\s+html|html)[\s>]/i;
+const HTML_OPENING = /^<(?:!doctype\s+html|html)[\s>]/i;
+
+/**
+ * Whether the text starts like an HTML document, once any byte-order mark, whitespace and
+ * comments are skipped. A loop rather than one regular expression, which would take time
+ * exponential in the number of leading comments to reject a file.
+ */
+function startsLikeHtml(text: string): boolean {
+  let rest = text.replace(/^\uFEFF/, "").trimStart();
+  while (rest.startsWith("<!--")) {
+    const end = rest.indexOf("-->", 4);
+    if (end === -1) return false;
+    rest = rest.slice(end + 3).trimStart();
+  }
+  return HTML_OPENING.test(rest);
+}
 
 /** The document's text, or the reason it isn't an HTML document we'll take. */
 export function checkHtml(value: unknown): Checked<{ html: string; bytes: number }> {
   if (typeof value !== "string" || value === "") return { ok: false, error: "Choose an HTML file to upload." };
   const bytes = new TextEncoder().encode(value).length;
   if (bytes > MAX_HTML_BYTES) return { ok: false, error: `That file is ${megabytes(bytes)}. The most it can be is ${megabytes(MAX_HTML_BYTES)}.` };
-  if (!HTML_START.test(value)) return { ok: false, error: "That file doesn't start like an HTML document (<!DOCTYPE html> or <html>)." };
+  if (!startsLikeHtml(value)) return { ok: false, error: "That file doesn't start like an HTML document (<!DOCTYPE html> or <html>)." };
   if (value.includes("\u0000")) return { ok: false, error: "That file contains binary data, so it isn't an HTML document." };
   return { ok: true, html: value, bytes };
 }

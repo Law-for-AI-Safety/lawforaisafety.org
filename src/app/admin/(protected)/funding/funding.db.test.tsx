@@ -103,7 +103,7 @@ describe("a document's page", () => {
     const frame = screen.getByTitle("Middle Powers IT budget");
     expect(frame.tagName).toBe("IFRAME");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
-    expect(frame.getAttribute("src")).toBe(`/api/admin/funding/${id}/html`);
+    expect(frame.getAttribute("src")).toMatch(new RegExp(`^/api/admin/funding/${id}/html\\?v=\\d+$`));
     expect(frame.hasAttribute("srcdoc")).toBe(false);
     expect(screen.getByText(/Uploaded by tech@example.com/).textContent).not.toMatch(/replaced by/);
   });
@@ -116,6 +116,7 @@ describe("a document's page", () => {
   it("replaces the document with a new version and says who replaced it", async () => {
     const id = await insertFundingDocument({ title: "Budget", html: DOC, by: "tech@example.com" });
     render(await viewPage(id));
+    const oldSrc = screen.getByTitle("Budget").getAttribute("src");
     const title = screen.getByLabelText("Title");
     await userEvent.clear(title);
     await userEvent.type(title, "Budget v2");
@@ -128,6 +129,8 @@ describe("a document's page", () => {
     cleanup();
     render(await viewPage(id));
     expect(screen.getByText(/replaced by reviewer@example.com/)).toBeTruthy();
+    // A new address, so the iframe loads the new version.
+    expect(screen.getByTitle("Budget v2").getAttribute("src")).not.toBe(oldSrc);
     render(await listPage());
     expect(screen.getByText(/Replaced by reviewer@example.com/)).toBeTruthy();
   });

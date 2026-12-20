@@ -24,7 +24,8 @@ export default async function FundingDocumentPage({ params }: { params: Promise<
   const { id } = await params;
   const doc = z.uuid().safeParse(id).success ? await getFundingDocumentSummary(id) : null;
   if (!doc) notFound();
-  const src = `/api/admin/funding/${doc.id}/html`;
+  // Versioned, so the iframe reloads once the document is replaced.
+  const src = `/api/admin/funding/${doc.id}/html?v=${doc.updatedAt.getTime()}`;
 
   return (
     <main className="flex w-full flex-col gap-4 px-4 py-6">

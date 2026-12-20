@@ -42,9 +42,16 @@ describe("checkHtml", () => {
   });
 
   it("refuses text that doesn't start like an HTML document", () => {
-    for (const value of ["Just some text", "<svg><script>alert(1)</script></svg>", "<htmlx>", "%PDF-1.7"]) {
+    for (const value of ["Just some text", "<svg><script>alert(1)</script></svg>", "<htmlx>", "%PDF-1.7", "<!-- never closed <html>"]) {
       expect(checkHtml(value)).toEqual({ ok: false, error: NOT_HTML });
     }
+  });
+
+  it("rejects many leading comments without slowing down", () => {
+    const start = performance.now();
+    expect(checkHtml(`${"<!-- -->".repeat(10_000)}x`)).toEqual({ ok: false, error: NOT_HTML });
+    expect(checkHtml(`${"<!-- -->".repeat(10_000)}<html></html>`).ok).toBe(true);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it("refuses binary data dressed as HTML", () => {

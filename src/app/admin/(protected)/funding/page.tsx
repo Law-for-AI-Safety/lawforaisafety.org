@@ -50,8 +50,9 @@ export default async function FundingPage() {
       <section className="flex flex-col gap-3 border-t border-brand-black/10 pt-6">
         <h2 className="font-sans text-xl text-brand-black">Upload a document</h2>
         <p className="text-sm text-brand-black/70">
-          A single .html file of up to 2 MB, with its styles and scripts inside it. It may use Google Fonts; anything
-          else it tries to load from elsewhere is blocked.
+          A single .html file of up to 2 MB, with its styles and scripts inside it. It may use Google Fonts; other
+          scripts, styles and images from elsewhere are blocked. Upload only pages you trust: a link in one can still
+          lead elsewhere.
         </p>
         <UploadForm />
       </section>
