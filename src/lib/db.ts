@@ -15,10 +15,16 @@ declare global {
 // serverless function instance reuses one Pool/connection across
 // invocations instead of opening a fresh one every time, which otherwise
 // kept the Neon compute from ever autosuspending.
+//
+// An idle connection is closed after a second rather than pg's default ten, so the pool lets go
+// of the database soon after a request's queries, and `allowExitOnIdle` lets a script's process
+// exit once its queries are done rather than wait for that.
 const pool =
   globalThis.__dbPool ??
   new Pool({
     connectionString: process.env.DATABASE_URL ?? process.env.NETLIFY_DB_URL,
+    idleTimeoutMillis: 1000,
+    allowExitOnIdle: true,
   });
 
 globalThis.__dbPool = pool;

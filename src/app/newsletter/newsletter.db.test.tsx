@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
@@ -11,6 +11,7 @@ import IssuePage, { generateMetadata } from "./[slug]/page";
 import { GET as shareImage } from "./[slug]/share-image/route";
 import NewsletterPage from "./page";
 import { dataCache } from "../../../test/next-cache";
+import { clearWebsiteIssues } from "@/lib/newsletter-website";
 
 /**
  * The public pages of newsletter issues on the website: the list and each issue's page, with
@@ -128,6 +129,33 @@ describe("an issue's page", () => {
     });
     const response = await shareImage(new Request("http://localhost/newsletter/november-update/share-image"), params("november-update"));
     expect(response.headers.get("content-type")).toBe("image/png");
+  });
+
+  it("serves the issues from the cache however long passes, until a change clears it", async () => {
+    render(await NewsletterPage());
+    render(await IssuePage(params("october-update")));
+    // Written around the admin, which would clear the cache itself.
+    await db.update(newsletters).set({ subject: "Renamed update", body: "Rewritten." }).where(eq(newsletters.webSlug, "october-update"));
+
+    // A week on, with any refresh a visit started given time to finish, both are the ones cached.
+    vi.setSystemTime(NOW.getTime() + 7 * 24 * 60 * 60 * 1000);
+    await NewsletterPage();
+    await IssuePage(params("october-update"));
+    await dataCache.settle();
+    cleanup();
+    render(await NewsletterPage());
+    expect(screen.getByRole("link", { name: "October update" })).toBeInTheDocument();
+    cleanup();
+    render(await IssuePage(params("october-update")));
+    expect(screen.getByText("A quieter month.")).toBeInTheDocument();
+
+    clearWebsiteIssues();
+    cleanup();
+    render(await NewsletterPage());
+    expect(screen.getByRole("link", { name: "Renamed update" })).toBeInTheDocument();
+    cleanup();
+    render(await IssuePage(params("october-update")));
+    expect(screen.getByText("Rewritten.")).toBeInTheDocument();
   });
 
   it("leaves Brevo's merge tags out of the page and its summary", async () => {

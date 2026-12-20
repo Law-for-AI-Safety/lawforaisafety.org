@@ -22,7 +22,9 @@ export type WebsiteIssue = WebsiteListing & { body: string };
 
 /** Tags the cached reads; `clearWebsiteIssues` drops them on every change that can move an issue on or off the site. */
 export const NEWSLETTER_WEBSITE_CACHE_TAG = "newsletter-website";
-const PUBLIC_CACHE = { tags: [NEWSLETTER_WEBSITE_CACHE_TAG], revalidate: 3600 };
+// No expiry, as with the opportunities board (src/opportunities/data.ts): every refresh wakes
+// the database, so only a change clears it.
+const PUBLIC_CACHE = { tags: [NEWSLETTER_WEBSITE_CACHE_TAG], revalidate: false as const };
 
 async function readListings(): Promise<WebsiteListing[]> {
   return (await listWebsiteIssues()).map((issue) => ({
@@ -41,7 +43,8 @@ async function readBody(slug: string): Promise<string | null> {
 // Read through Next's data cache, as the opportunities board is, so a visit needn't wake the
 // database. The list holds no bodies, so it stays small however many issues there are; each
 // body is cached on its own, and only for a slug the list has. Every change made in the admin
-// or by the sweep clears both; the hour is a backstop. On Netlify the cache is kept per deploy.
+// or by the sweep clears both. On Netlify the cache is kept per deploy, so a deploy also starts it
+// afresh.
 const cachedListings = unstable_cache(readListings, ["newsletter-website"], PUBLIC_CACHE);
 const cachedBody = unstable_cache(readBody, ["newsletter-website-body"], PUBLIC_CACHE);
 

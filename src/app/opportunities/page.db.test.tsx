@@ -44,28 +44,45 @@ describe("the opportunities index page", () => {
     expect(screen.getByText("Open Job")).toBeInTheDocument();
   });
 
-  it("serves the listings from the cache until an hour has passed", async () => {
+  it("serves the listings from the cache however long passes, until a write through the flow", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-01T12:00:00Z"));
     render(await OpportunitiesPage());
     await db.insert(opportunities).values({ ...FIXTURE, slug: "inserted-job", title: "Inserted Job" });
 
+    // A week on, with any refresh a visit started given time to finish, the list is the one cached.
+    vi.setSystemTime(new Date("2026-10-08T12:00:00Z"));
     cleanup();
     render(await OpportunitiesPage());
-    expect(screen.queryByText("Inserted Job")).not.toBeInTheDocument();
-
-    // Past the hour, one more visit gets the old list while it refreshes in the background.
-    vi.setSystemTime(new Date("2026-10-01T13:00:01Z"));
-    cleanup();
-    render(await OpportunitiesPage());
-    expect(screen.queryByText("Inserted Job")).not.toBeInTheDocument();
-
     await dataCache.settle();
     cleanup();
     render(await OpportunitiesPage());
+    expect(screen.queryByText("Inserted Job")).not.toBeInTheDocument();
+
+    await publishOpportunity(FIXTURE.slug, "admin@example.com");
+    const { type, org, summary, description, locationCountry, remote, applyUrl } = FIXTURE;
+    await updateOpportunity(FIXTURE.slug, { type, title: "Edited Job", org, summary, description, locationCountry, remote, applyUrl }, "admin@example.com");
+    cleanup();
+    render(await OpportunitiesPage());
     expect(screen.getByText("Inserted Job")).toBeInTheDocument();
+    expect(screen.getByText("Edited Job")).toBeInTheDocument();
   });
 
+  it("drops a cached listing from the board once its closing day ends, with no write to clear the cache", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-31T12:00:00Z"));
+    await db.insert(opportunities).values({ ...FIXTURE, slug: "closing-job", title: "Closing Job", deadline: "2026-10-31" });
+    render(await OpportunitiesPage());
+    expect(screen.getByText("Closing Job")).toBeInTheDocument();
+    const cached = dataCache.size;
+
+    vi.setSystemTime(new Date("2026-11-02T12:00:00Z"));
+    cleanup();
+    render(await OpportunitiesPage());
+    expect(screen.queryByText("Closing Job")).not.toBeInTheDocument();
+    expect(screen.getByText(FIXTURE.title)).toBeInTheDocument();
+    expect(dataCache.size).toBe(cached);
+  });
 
   it("shows a listing created through the flow at once", async () => {
     render(await OpportunitiesPage());
