@@ -25,9 +25,25 @@ For example `http://publish.localhost:3001/api/admin/dev-login` (add `?next=/adm
 
 To see or change the live board's listings, drafts included, use `npm run opportunities -- <command>` (`list --status draft`, `get <slug>`, `create <file>`, `update <slug> <file>`, `publish <slug>`). It signs requests with `OPPORTUNITIES_API_KEY` from `.env.local` without printing it, so never read the key yourself. `update` changes only the fields in its file. Publishing is public: confirm with the user first. The API itself is documented in `opportunities-ingestion-api.md`.
 
+Listings are in British English by default, but a US listing (such as LawAI Summer Fellowship (US)) may stay in American English, including text taken from the organisation's own page. Don't respell a US listing for consistency; fix only factual errors and missing fields.
+
 ## Tuning the News radar
 
 To judge how relevant the News radar's items are and tune its topics and keywords, follow `news-radar-tuning.md`. It uses `npm run -s news-radar -- <command>` (`export`, `settings get`, `settings put <file>`, `rescore <file>`), signed with `NEWS_RADAR_API_KEY` from `.env.local`, which, as with opportunities, you never read yourself. `rescore` is a dry run; `settings put` changes what the live radar watches, so send Harry the before/after summary the guide describes and wait for his approval first.
+
+Sources are chosen by their terms of use, not only by what works technically. Don't propose these again:
+
+- GDELT: it throttles almost every caller with 429.
+- Bing News RSS: its copyright notice allows only personal, non-commercial use.
+- CourtListener: its [allowed-usage rules](https://free.law/membership/allowed-api-usage/) count any internal tool for an organisation, non-profit included, as commercial use, and its terms cover the whole site, so its public RSS feeds are no way round. Reconsider it only with a commercial agreement or written OK from Free Law Project.
+
+GNews (gnews.io) is fine on its free plan: GNews confirmed by email that our use (an internal monitor for a non-profit, nothing sold or published) is non-commercial; a paid plan would be needed only if the organisation made a profit. The free plan gives 100 requests a day, 10 articles per request, with a 12-hour delay. For EU case law, EUR-Lex case-law RSS and HUDOC search RSS need no account.
+
+## Write-ups and migrations
+
+When asked for a document or write-up (research, a plan, an outline), write it as a markdown file in `local-docs/` (gitignored) and give its path; don't make an Artifact or a Claude Doc.
+
+Migrations in `netlify/database/migrations/` are applied automatically on deploy, so there's no migration step to remind anyone of after a merge.
 
 ## Testing
 
