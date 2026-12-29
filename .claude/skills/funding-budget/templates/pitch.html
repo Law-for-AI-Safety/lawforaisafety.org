@@ -1,0 +1,126 @@
+<!DOCTYPE html><html lang="en-GB"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Example topic pitch</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&amp;display=swap">
+<style>
+/* Shared: the same in both templates. */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3e9e4);--mute:light-dark(#5e5450,#b9aca6);--rule:light-dark(#e2bfb5,#3d302b);--panel:light-dark(#fff1ec,#261d19);--teal:light-dark(#0d7680,#3fb3bd);--claret:light-dark(#990f3d,#e0567f);--sand:light-dark(#c9a27e,#b08a68);--slate:light-dark(#8a8f99,#7d838c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:var(--width);margin:0 auto}
+h1{font-weight:800;font-size:clamp(30px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;max-width:22ch}
+h2{font-weight:800;font-size:clamp(22px,2.4vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px}
+h3{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:18px;max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.top{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start}}
+.chart{border-top:2px solid var(--ink);padding-top:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-bottom:14px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;display:inline-block}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 7.5em;gap:12px;align-items:center;margin:14px 0}
+.row b{font-size:15px}
+.bar{display:flex;height:34px}
+.bar div{height:100%}
+.tot{font-weight:800;font-size:clamp(20px,2.4vw,26px);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.tot small{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.note{font-size:14px;color:var(--mute);margin-top:6px}
+.figs{border-top:2px solid var(--ink)}
+.fig{padding:12px 0;border-bottom:1px solid var(--rule)}
+.fig .n{font-weight:800;font-size:28px;line-height:1.1;white-space:nowrap}
+.fig .l{font-size:14px;color:var(--mute)}
+section{border-top:1px solid var(--rule)}
+.cols{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0 14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.t td{font-weight:800;border-bottom:2px solid var(--ink)}
+tr.m td{color:var(--mute);border-bottom:0}
+ul{margin:0 0 12px;padding-left:20px;max-width:70ch}
+li{margin:4px 0}
+.panel{background:var(--panel);padding:16px 18px;border-left:3px solid var(--teal)}
+.panel p:last-child{margin-bottom:0}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.row{grid-template-columns:minmax(0,1fr) 7em}.row b{grid-column:1/-1}}
+/* This page only. */
+:root{--width:1100px}
+.row.rec b{color:var(--teal)}
+.bar div,.legend i,.panel{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{:root,:root[data-theme]{color-scheme:light}body{background:none;font-size:12pt}.band{padding:14pt 0}section{break-inside:avoid}.scroll{overflow:visible}}
+</style>
+</head>
+<body>
+<!-- Figures (data-v, #legend, #bars and #years) are filled from the working page by `npm run funding-budget -- fill`. Don't type them. -->
+<header class="band"><div class="wrap">
+<p class="meta">Prepared [date] for [funder]</p>
+<h1><span data-v="recK">€2.6k</span> a year to [outcome]</h1>
+<p class="lede">[Who this helps and what changes for them.] We are asking for <b data-v="rec">€2,587</b> in year one, including value added tax (VAT). Year two costs <span data-v="y2">€1,596</span>, because the one-off work is finished by then.</p>
+<div class="top">
+<div class="chart">
+<div class="legend" id="legend"><span><i style="background:var(--teal)"></i>Example group A</span><span><i style="background:var(--claret)"></i>Example group B</span><span><i style="background:var(--sand)"></i>Example group C</span><span><i style="background:var(--slate)"></i>Example group D</span></div>
+<div id="bars"><div class="row"><b>Lean</b><div class="bar"><div title="Example group A: €522" style="width:13.3%;background:var(--teal)"></div><div title="Example group B: €580" style="width:14.77%;background:var(--claret)"></div><div title="Example group C: €0" style="width:0%;background:var(--sand)"></div><div title="Example group D: €0" style="width:0%;background:var(--slate)"></div></div><span class="tot">€1,102<small>€92 a month</small></span></div><div class="row rec"><b>Proposed</b><div class="bar"><div title="Example group A: €870" style="width:22.16%;background:var(--teal)"></div><div title="Example group B: €870" style="width:22.16%;background:var(--claret)"></div><div title="Example group C: €726" style="width:18.49%;background:var(--sand)"></div><div title="Example group D: €121" style="width:3.08%;background:var(--slate)"></div></div><span class="tot">€2,587<small>€216 a month</small></span></div><div class="row"><b>Extended</b><div class="bar"><div title="Example group A: €1,218" style="width:31.02%;background:var(--teal)"></div><div title="Example group B: €1,740" style="width:44.32%;background:var(--claret)"></div><div title="Example group C: €726" style="width:18.49%;background:var(--sand)"></div><div title="Example group D: €242" style="width:6.16%;background:var(--slate)"></div></div><span class="tot">€3,926<small>€327 a month</small></span></div></div>
+<p class="note">Year one, in euros including VAT. We are asking for the Proposed budget.</p>
+</div>
+<div class="figs">
+<div class="fig"><div class="n" data-v="recK">€2.6k</div><div class="l">proposed for year one, about <span data-v="recM">€216</span> a month</div></div>
+<div class="fig"><div class="n" data-v="y2K">€1.6k</div><div class="l">year two, recurring costs only, about <span data-v="y2M">€133</span> a month</div></div>
+<div class="fig"><div class="n" data-v="days">12</div><div class="l">days of work in year one, including contingency</div></div>
+<div class="fig"><div class="n" data-v="cont">€145</div><div class="l">of the proposed figure is contingency</div></div>
+</div>
+</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>What the funding buys</h2>
+<ul>
+<li><b>[Outcome.]</b> [What people can do as a result.]</li>
+<li><b>[Outcome.]</b> [What people can do as a result.]</li>
+<li><b>[Outcome.]</b> [What people can do as a result.]</li>
+<li><b>[Outcome.]</b> [What people can do as a result.]</li>
+</ul>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>The budget</h2>
+<div class="scroll"><table>
+<thead><tr><th>Cost</th><th class="n">Year one</th><th class="n">Year two</th></tr></thead>
+<tbody id="years">
+<tr><td>Example group A</td><td class="n">€870</td><td class="n">–</td></tr>
+<tr><td>Example group B</td><td class="n">€870</td><td class="n">€870</td></tr>
+<tr><td>Example group C</td><td class="n">€726</td><td class="n">€726</td></tr>
+<tr><td>Example group D</td><td class="n">€121</td><td class="n">–</td></tr>
+<tr class="t"><td>Total</td><td class="n">€2,587</td><td class="n">€1,596</td></tr>
+<tr class="m"><td>Per month</td><td class="n">€216</td><td class="n">€133</td></tr>
+</tbody>
+</table></div>
+<div class="panel"><p>Figures are in euros and include Belgian VAT at <span data-v="vat">21%</span>, because a small nonprofit usually can't reclaim it. If we can reclaim it, every figure falls by about a sixth. Pounds are converted at the European Central Bank reference rate for [date]: £1 = <span data-v="gbp">€1.2</span>.</p></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Who does the work</h2>
+<p>[Who, what they have done before, and how much of their time this pays for.] The day rate is <span data-v="net">€120</span> before VAT, <span data-v="gross">€145</span> with it. [How it compares with the market, with each source named and dated.]</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Other options</h2>
+<div class="cols">
+<div>
+<h3>Lean: <span data-v="min">€1,102</span></h3>
+<p>[What the smallest version that still works includes, and what is lost.]</p>
+</div>
+<div>
+<h3>Extended: <span data-v="max">€3,926</span></h3>
+<p>[What this adds, and when it would be worth paying for.]</p>
+</div>
+</div>
+</div></section>
+</body>
+</html>

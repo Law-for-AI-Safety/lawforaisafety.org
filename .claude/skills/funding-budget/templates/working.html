@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Example topic budget</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&amp;display=swap">
+<style>
+/* Shared: the same in both templates. */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3e9e4);--mute:light-dark(#5e5450,#b9aca6);--rule:light-dark(#e2bfb5,#3d302b);--panel:light-dark(#fff1ec,#261d19);--teal:light-dark(#0d7680,#3fb3bd);--claret:light-dark(#990f3d,#e0567f);--sand:light-dark(#c9a27e,#b08a68);--slate:light-dark(#8a8f99,#7d838c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:var(--width);margin:0 auto}
+h1{font-weight:800;font-size:clamp(30px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;max-width:22ch}
+h2{font-weight:800;font-size:clamp(22px,2.4vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px}
+h3{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:18px;max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.top{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start}}
+.chart{border-top:2px solid var(--ink);padding-top:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-bottom:14px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;display:inline-block}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 7.5em;gap:12px;align-items:center;margin:14px 0}
+.row b{font-size:15px}
+.bar{display:flex;height:34px}
+.bar div{height:100%}
+.tot{font-weight:800;font-size:clamp(20px,2.4vw,26px);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.tot small{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.note{font-size:14px;color:var(--mute);margin-top:6px}
+.figs{border-top:2px solid var(--ink)}
+.fig{padding:12px 0;border-bottom:1px solid var(--rule)}
+.fig .n{font-weight:800;font-size:28px;line-height:1.1;white-space:nowrap}
+.fig .l{font-size:14px;color:var(--mute)}
+section{border-top:1px solid var(--rule)}
+.cols{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0 14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.t td{font-weight:800;border-bottom:2px solid var(--ink)}
+tr.m td{color:var(--mute);border-bottom:0}
+ul{margin:0 0 12px;padding-left:20px;max-width:70ch}
+li{margin:4px 0}
+.panel{background:var(--panel);padding:16px 18px;border-left:3px solid var(--teal)}
+.panel p:last-child{margin-bottom:0}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.row{grid-template-columns:minmax(0,1fr) 7em}.row b{grid-column:1/-1}}
+/* This page only. */
+:root{--width:1240px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 28px;margin:4px 0 10px;font-size:15px}
+.ctl label{display:inline-flex;align-items:center;gap:6px}
+.ctl input{width:5em;font:inherit;font-weight:800;padding:2px 4px;border:1px solid var(--ink);background:var(--panel);color:var(--ink)}
+.panel{margin-bottom:16px}
+.big tr.g th{font-weight:800;font-size:16px;padding-top:22px;border-bottom:1px solid var(--ink)}
+.big tr.s td{font-weight:600;border-bottom:1px solid var(--ink)}
+.big td:first-child{max-width:60ch}
+.big .calc{display:block;color:var(--mute);font-variant-numeric:tabular-nums;font-size:13px}
+.big details{margin-top:4px;font-size:14px}
+.big summary{cursor:pointer;color:var(--teal);font-weight:600;width:max-content}
+.big details p{margin:6px 0 2px;max-width:60ch}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<p class="meta">Prepared [date] for [purpose]</p>
+<h1>Example topic: [kind] budget</h1>
+<p class="lede">[What this is, in one plain sentence.] Year one would cost between <span data-v="minK"></span> and <span data-v="maxK"></span>, including value added tax (VAT). The suggested figure is <b data-v="recK"></b>, about <span data-v="recM"></span> a month. The largest part is <span data-v="topName"></span>, at <span data-v="topShare"></span> of the suggested figure.</p>
+<div class="top">
+<div class="chart">
+<div class="legend" id="legend"></div>
+<div id="bars"></div>
+<p class="note">Year one, in euros including VAT. Minimum is [the smallest version that still works]. Recommended adds [what it adds]. Maximum adds [what is worth it only if a funder asks].</p>
+</div>
+<div class="figs">
+<div class="fig"><div class="n" data-v="recK"></div><div class="l">suggested for year one, about <span data-v="recM"></span> a month</div></div>
+<div class="fig"><div class="n" data-v="y2K"></div><div class="l">year two, recurring costs only, about <span data-v="y2M"></span> a month</div></div>
+<div class="fig"><div class="n" data-v="days"></div><div class="l">days of work in year one, including contingency</div></div>
+<div class="fig"><div class="n" data-v="cont"></div><div class="l">of the suggested figure is contingency</div></div>
+</div>
+</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>What it costs</h2>
+<p>Change an assumption and every figure on this page recalculates.</p>
+<div class="ctl">
+<label>People using it <input type="number" data-in="people" min="0" step="1"></label>
+<label>Day rate before VAT, in pounds <input type="number" data-in="rate" min="0" step="10"></label>
+<label>Contingency on build work, % <input type="number" data-in="cont" min="0" step="5"></label>
+</div>
+<div class="scroll"><table class="big">
+<thead><tr><th>Item</th><th class="n">Min</th><th class="n">Rec</th><th class="n">Max</th></tr></thead>
+<tbody id="items"></tbody>
+</table></div>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>What it does</h2>
+<p>[What people will be able to do that they can't do today.]</p>
+</div>
+<div>
+<h2>What already exists</h2>
+<p>[What is already in place or already paid for, and so isn't in this budget.]</p>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>Risks and legal questions</h2>
+<ul>
+<li><b>[Risk or question.]</b> [What could happen, and what the budget does about it.]</li>
+<li><b>[Risk or question.]</b> [Who has to decide it, and by when.]</li>
+</ul>
+</div>
+<div>
+<h2>Phasing</h2>
+<h3>[Months 1 to 3]</h3>
+<p>[What is finished at the end of this phase.]</p>
+<h3>[Months 4 to 12]</h3>
+<p>[What is finished at the end of this phase.]</p>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>What this assumes</h2>
+<div class="panel"><p><b>VAT.</b> Figures are in euros and include Belgian VAT at <span data-v="vat"></span>, because a small nonprofit usually can't reclaim it. If the organisation can reclaim it, every figure falls by about a sixth.</p></div>
+<ul>
+<li><b>Exchange rate.</b> Pounds are converted at the European Central Bank (ECB) reference rate for [date]: £1 = <span data-v="gbp"></span>.</li>
+<li><b>Day rate.</b> <span data-v="net"></span> a day before VAT, <span data-v="gross"></span> with it. [How it compares with the market, with each source named and dated.]</li>
+<li><b>Prices.</b> List prices on yearly contracts, checked on [date]. Anything marked "about" is an estimate, not a quote.</li>
+<li><b>Time.</b> [If the work is software built with artificial intelligence (AI) agents: these are the real days with that help. Say how many days it would take the conventional way, and that decisions, legal sign-off, pilots and review aren't sped up.]</li>
+<li><b>Year two.</b> The recurring lines at the recommended level, at year-one prices.</li>
+</ul>
+</div></section>
+
+<script>
+{
+// ---- Edit this part: assumptions and line items. Every figure here is a placeholder. ----
+const VAT = 1.21;
+const GBP = 1.2; // euros per pound: the ECB reference rate for the date the page states
+const S = { people: 5, rate: 100, cont: 20 }; // starting values of the input boxes
+
+const net = () => Math.round(S.rate * GBP); // for a rate already in euros, drop GBP and change the box's label
+const gross = () => Math.round(net() * VAT);
+
+// Every item gives three values, for [Min, Rec, Max]. `recurring: true` puts it in year two as well.
+const days = (label, perTier, why, opts) => ({
+  label, why, ...opts, days: () => perTier,
+  calc: () => `${list(perTier)} days at ${eur(gross())} (${eur(net())} + VAT)`,
+  cost: () => perTier.map(d => d * gross()),
+});
+const cost = (label, calc, euros, why, opts) => ({ label, why, ...opts, calc, cost: euros });
+
+const build = [
+  days("Example item A", [2, 3, 4], "[Why it's needed.]"),
+  days("Example item B", [1, 2, 3], "[Why it's needed.]"),
+];
+const buildDays = () => add(build.map(r => r.days()));
+const contingency = {
+  label: "Contingency", why: "For build work that turns out harder than planned.",
+  calc: () => `${S.cont}% of ${list(buildDays())} days, at ${eur(gross())}`,
+  days: () => buildDays().map(d => d * S.cont / 100),
+  cost: () => contingency.days().map(d => d * gross()),
+};
+
+const groups = [
+  { name: "Example group A", color: "--teal", rows: [...build, contingency] },
+  { name: "Example group B", color: "--claret", rows: [
+    days("Example item C", [4, 6, 12], "[Why it's needed.]", { recurring: true }),
+  ] },
+  { name: "Example group C", color: "--sand", rows: [
+    cost("Example item D", () => `[Plan name and what it includes], 0 / ${S.people} / ${S.people} people at €10 a month + VAT`,
+      () => [0, S.people, S.people].map(p => p * 10 * 12 * VAT), "[Why it's needed.]", { recurring: true }),
+  ] },
+  { name: "Example group D", color: "--slate", rows: [
+    cost("Example item E", () => "About €0 / €100 / €200 + VAT; replace with a quote",
+      () => [0, 100, 200].map(x => x * VAT), "[Why it's needed.]"),
+  ] },
+];
+
+// ---- The engine: no figures below this line. ----
+const TIERS = ["Minimum", "Recommended", "Maximum"];
+function eur(n) { return "€" + Math.round(n).toLocaleString("en-GB"); }
+function k(n) { return n < 1000 ? eur(n) : "€" + (n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, "") + "k"; }
+function list(a) { return a.map(x => +x.toFixed(1)).join(" / "); }
+function add(tiers) { return [0, 1, 2].map(i => tiers.reduce((sum, t) => sum + t[i], 0)); }
+// Each line is rounded to whole euros before adding, so the figures shown add up exactly.
+const euros = r => r.cost().map(Math.round);
+const total = rows => add(rows.map(euros));
+
+const byId = id => document.getElementById(id);
+const cells = id => [0, 1, 2].map(i => `<td class="n" id="${id}-${i}"></td>`).join("");
+const put = (id, tiers) => tiers.forEach((x, i) => { byId(`${id}-${i}`).textContent = x ? eur(x) : "–"; });
+
+const rows = groups.flatMap(g => g.rows);
+rows.forEach((r, i) => { r.id = `r${i}`; });
+byId("items").innerHTML = groups.map((g, i) =>
+  `<tr class="g"><th colspan="4">${g.name}</th></tr>` +
+  g.rows.map(r => `<tr class="i"${r.recurring ? " data-recurring" : ""}><td>${r.label}<small class="calc" id="${r.id}-calc"></small><details><summary>What it's for</summary><p>${r.why}</p></details></td>${cells(r.id)}</tr>`).join("") +
+  `<tr class="s"><td>${g.name} subtotal</td>${cells(`g${i}`)}</tr>`).join("") +
+  `<tr class="t"><td>Total, year one</td>${cells("total")}</tr><tr class="m"><td>Per month</td>${cells("month")}</tr>`;
+byId("legend").innerHTML = groups.map(g => `<span><i style="background:var(${g.color})"></i>${g.name}</span>`).join("");
+document.querySelectorAll("[data-in]").forEach(input => { input.value = S[input.dataset.in]; });
+
+function update() {
+  rows.forEach(r => {
+    put(r.id, euros(r));
+    byId(`${r.id}-calc`).textContent = `${r.recurring ? "Recurring" : "One-off"}: ${r.calc()}`;
+  });
+  const sums = groups.map(g => total(g.rows));
+  const year1 = add(sums);
+  sums.forEach((s, i) => put(`g${i}`, s));
+  put("total", year1);
+  put("month", year1.map(x => x / 12));
+
+  const year2 = groups.map(g => total(g.rows.filter(r => r.recurring))[1]);
+  const y2 = year2.reduce((a, b) => a + b, 0);
+  const [min, rec, max] = year1;
+  const top = sums.reduce((best, s, i) => (s[1] > sums[best][1] ? i : best), 0);
+  const workDays = add(rows.filter(r => r.days).map(r => r.days()))[1];
+
+  // Every figure in the text, by its data-v name. The pitch page is filled from this too.
+  const v = {
+    min: eur(min), rec: eur(rec), max: eur(max), y2: eur(y2),
+    minK: k(min), recK: k(rec), maxK: k(max), y2K: k(y2),
+    minM: eur(min / 12), recM: eur(rec / 12), maxM: eur(max / 12), y2M: eur(y2 / 12),
+    topName: groups[top].name, topShare: `${Math.round(sums[top][1] / (rec || 1) * 100)}%`,
+    days: list([workDays]), cont: eur(euros(contingency)[1]),
+    net: eur(net()), gross: eur(gross()), gbp: `€${GBP}`, vat: `${Math.round((VAT - 1) * 100)}%`,
+  };
+  document.querySelectorAll("[data-v]").forEach(e => { e.textContent = v[e.dataset.v] ?? `[unknown figure: ${e.dataset.v}]`; });
+
+  const widest = Math.max(...year1) || 1;
+  byId("bars").innerHTML = TIERS.map((name, i) =>
+    `<div class="row"><b>${name}</b><div class="bar">` +
+    groups.map((g, j) => `<div title="${g.name}: ${eur(sums[j][i])}" style="width:${+(sums[j][i] / widest * 100).toFixed(2)}%;background:var(${g.color})"></div>`).join("") +
+    `</div><span class="tot">${eur(year1[i])}<small>${eur(year1[i] / 12)} a month</small></span></div>`).join("");
+
+  window.budget = { v, years: groups.map((g, i) => ({ name: g.name, year1: sums[i][1], year2: year2[i] })) };
+}
+document.querySelector(".ctl").addEventListener("input", e => {
+  S[e.target.dataset.in] = Math.max(0, +e.target.value || 0);
+  update();
+});
+update();
+}
+</script>
+</body>
+</html>
