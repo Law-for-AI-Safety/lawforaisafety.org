@@ -69,9 +69,9 @@ describe("a run", () => {
     newsSources.googleNews(OFF_TOPIC);
     const result = await run();
 
-    // The off-topic article comes back from every topic's search; FINE only from the searches naming the AI Act.
+    // The off-topic article comes back from every search, FINE from each naming the AI Act: each counts once.
     expect(result.sources).toEqual([
-      { source: "google_news", ok: true, found: 7 + 1, relevant: 1 },
+      { source: "google_news", ok: true, found: 2, relevant: 1 },
       { source: "outlet_feeds", ok: true, found: 0, relevant: 0 },
       { source: "openalex", ok: true, found: 0, relevant: 0 },
       { source: "eu_digital", ok: true, found: 0, relevant: 0 },
@@ -89,12 +89,11 @@ describe("a run", () => {
     expect(stored[0].topics[0]).toBe("ai-act-enforcement");
 
     expect(newsSources.requests.every((r) => r.userAgent === USER_AGENT)).toBe(true);
-    // One Google News search per topic, each outlet feed once, one OpenAlex search per topic, the Commission's feed.
-    expect(newsSources.to("google_news")).toHaveLength(DEFAULT_SETTINGS.topics.length);
+    // One Google News search per query, each outlet feed once, one OpenAlex search per topic, the Commission's feed.
+    expect(newsSources.to("google_news").map((url) => url.searchParams.get("q"))).toEqual(DEFAULT_SETTINGS.topics.flatMap((t) => t.queries.map((q) => `${q} when:7d`)));
     expect(newsSources.to("outlet_feeds")).toHaveLength(DEFAULT_SETTINGS.feeds.length);
     expect(newsSources.to("openalex")).toHaveLength(DEFAULT_SETTINGS.topics.length);
     expect(newsSources.to("eu_digital")).toHaveLength(1);
-    expect(newsSources.to("google_news")[0].searchParams.get("q")).toMatch(/ when:7d$/);
     expect(newsSources.to("openalex")[0].searchParams.get("filter")).toBe("from_publication_date:2026-11-23,to_publication_date:2026-11-30");
   });
 
@@ -136,6 +135,26 @@ describe("a run", () => {
     expect(stored[0].snippet).toBe("The AI Office invites comments.");
   });
 
+  it("drops Google News items older than the week, and keeps undated ones", async () => {
+    newsSources.googleNews({ ...FINE, title: "Old AI Act fine", url: "https://n.test/old", date: "2026-11-23T05:59:00Z" });
+    newsSources.googleNews({ ...FINE, title: "Recent AI Act fine", url: "https://n.test/recent", date: "2026-11-23T06:00:00Z" });
+    newsSources.googleNews({ ...FINE, title: "Undated AI Act fine", url: "https://n.test/undated", date: "" });
+    const result = await run();
+    expect(result.sources[0]).toEqual({ source: "google_news", ok: true, found: 2, relevant: 2 });
+    expect((await items()).map((i) => [i.title, i.publishedAt])).toEqual([
+      ["Recent AI Act fine", new Date("2026-11-23T06:00:00Z")],
+      ["Undated AI Act fine", null],
+    ]);
+  });
+
+  it("searches Google News once for a query two topics share", async () => {
+    const [first, second] = DEFAULT_SETTINGS.topics;
+    const topics = [{ ...first, queries: ['"AI Act"', '"AI Office"'] }, { ...second, queries: ['"AI Act"'] }];
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, topics }, "tech@example.com");
+    await run();
+    expect(newsSources.to("google_news").map((url) => url.searchParams.get("q"))).toEqual(['"AI Act" when:7d', '"AI Office" when:7d']);
+  });
+
   it("drops a Commission item older than the week", async () => {
     newsSources.euDigital({ ...FINE, date: "2026-11-01T09:00:00Z" });
     await run();
@@ -152,7 +171,7 @@ describe("seen before", () => {
 
     // Next week Google News links the same story with different tracking parameters.
     newsSources.reset();
-    newsSources.googleNews({ ...FINE, url: "https://reuters.com/tech/ai-act-fine?utm_campaign=x&fbclid=abc" }, "AI Act");
+    newsSources.googleNews({ ...FINE, url: "https://reuters.com/tech/ai-act-fine?utm_campaign=x&fbclid=abc", date: "2026-11-30T07:00:00Z" }, "AI Act");
     const second = await run(NEXT_MONDAY);
 
     expect(second).toMatchObject({ newCount: 0, seenCount: 1 });
@@ -166,7 +185,7 @@ describe("seen before", () => {
     newsSources.googleNews({ ...FINE, url: "https://news.google.com/rss/articles/CBMiAU_yqLOpaque1?oc=5" }, "AI Act");
     await run();
     newsSources.reset();
-    newsSources.googleNews({ ...FINE, title: "Regulator issues first AI Act fine after market-surveillance probe", url: "https://news.google.com/rss/articles/CBMiAU_yqLOpaque2?oc=5" }, "AI Act");
+    newsSources.googleNews({ ...FINE, title: "Regulator issues first AI Act fine after market-surveillance probe", url: "https://news.google.com/rss/articles/CBMiAU_yqLOpaque2?oc=5", date: "2026-11-30T07:00:00Z" }, "AI Act");
     await run(NEXT_MONDAY);
     expect(await items()).toHaveLength(1);
   });
@@ -175,7 +194,7 @@ describe("seen before", () => {
     newsSources.googleNews(FINE, "AI Act");
     await run();
     newsSources.reset();
-    const column = { ...FINE, url: "https://reuters.com/tech/ai-act-fine-again" };
+    const column = { ...FINE, url: "https://reuters.com/tech/ai-act-fine-again", date: "2026-12-24T10:00:00Z" };
     newsSources.googleNews(column, "AI Act");
     expect(await run(new Date("2026-12-28T06:00:00Z"))).toMatchObject({ newCount: 1, seenCount: 0 });
     expect(await items()).toHaveLength(2);
@@ -202,7 +221,7 @@ describe("seen before", () => {
     emails.failNext();
     expect((await run()).email).toBe("Not sent: Brevo refused it. See the function log.");
     newsSources.reset();
-    newsSources.googleNews(LAWSUIT, "lawsuit");
+    newsSources.googleNews({ ...LAWSUIT, date: "2026-12-03T09:00:00Z" }, "lawsuit");
     await run(NEXT_MONDAY);
     const [email] = emails.to(GROUP);
     expect(email.subject).toBe("News radar: 2 new for the week of 7 Dec 2026");
@@ -218,6 +237,10 @@ describe("seen before", () => {
     const fine = (await items()).find((i) => i.title === FINE.title)!;
     await setItemState(fine.id, "dismissed", "admin@example.com");
     emails.reset();
+    newsSources.reset();
+    // Both are found again, each redated by its outlet.
+    newsSources.googleNews({ ...FINE, date: "2026-12-03T10:00:00Z" }, "AI Act");
+    newsSources.googleNews({ ...LAWSUIT, date: "2026-12-03T09:00:00Z" }, "lawsuit");
 
     await run(NEXT_MONDAY);
     expect((await items()).find((i) => i.id === fine.id)?.state).toBe("dismissed");
@@ -357,13 +380,47 @@ describe("a source failing", () => {
     expect(result.sources.find((s) => s.source === "openalex")).toEqual({ source: "openalex", ok: false, error: "could not be reached" });
   });
 
-  it("keeps Google News results from the topics whose search worked", async () => {
+  it("keeps Google News results from the searches that worked, and says how many did not", async () => {
     newsSources.googleNews(FINE, "AI Act");
     newsSources.googleNews(LAWSUIT, "lawsuit");
     newsSources.failSearches("lawsuit");
     const result = await run();
-    expect(result.sources[0]).toMatchObject({ source: "google_news", ok: true });
+    const queries = DEFAULT_SETTINGS.topics.flatMap((t) => t.queries);
+    const failed = queries.filter((q) => q.includes("lawsuit"));
+    expect(result.sources[0]).toEqual({
+      source: "google_news",
+      ok: true,
+      found: 1,
+      relevant: 1,
+      problems: [`${failed.length} of ${queries.length} searches not answered: Google News answered HTTP 503`],
+    });
     expect((await items()).map((i) => i.title)).toEqual([FINE.title]);
+  });
+
+  it("tries a failed Google News search once more, after the others", async () => {
+    newsSources.googleNews(LAWSUIT, "AI lawsuit harm");
+    newsSources.failNextSearch("AI lawsuit harm");
+    const result = await run();
+    expect(result.sources[0]).toEqual({ source: "google_news", ok: true, found: 1, relevant: 1 });
+    const asked = newsSources.to("google_news").map((url) => url.searchParams.get("q"));
+    expect(asked).toHaveLength(DEFAULT_SETTINGS.topics.flatMap((t) => t.queries).length + 1);
+    expect(asked.at(-1)).toBe("AI lawsuit harm when:7d");
+  });
+
+  it("keeps what Google News answered before its time ran out", async () => {
+    newsSources.googleNews(FINE, "AI Act");
+    newsSources.failSearches("lawsuit", "google_news", "hang");
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sleep: noWait, budgetMs: 500 });
+    const queries = DEFAULT_SETTINGS.topics.flatMap((t) => t.queries);
+    const before = queries.findIndex((q) => q.includes("lawsuit"));
+    expect(result.sources[0]).toEqual({ source: "google_news", ok: true, found: 1, relevant: 1, problems: [`${queries.length - before} of ${queries.length} searches not answered: out of time`] });
+    expect((await items()).map((i) => i.title)).toEqual([FINE.title]);
+  });
+
+  it("fails Google News when no search is answered in time", async () => {
+    newsSources.down("google_news", "hang");
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sleep: noWait, budgetMs: 50 });
+    expect(result.sources[0]).toEqual({ source: "google_news", ok: false, error: "timed out after 50ms and was stopped" });
   });
 
   it("keeps OpenAlex results from the topics whose search worked", async () => {
@@ -414,10 +471,12 @@ describe("a source failing", () => {
     expect(row.error).not.toContain("insert into");
   });
 
-  it("fails Google News when every topic's search fails", async () => {
+  it("fails Google News when every search fails", async () => {
     newsSources.failSearches("when:");
     const result = await run();
-    expect(result.sources[0]).toEqual({ source: "google_news", ok: false, error: "Google News answered HTTP 503: Service Unavailable" });
+    expect(result.sources[0]).toEqual({ source: "google_news", ok: false, error: "Google News answered HTTP 503" });
+    // Refused every time, so no search is tried again.
+    expect(newsSources.to("google_news")).toHaveLength(DEFAULT_SETTINGS.topics.flatMap((t) => t.queries).length);
   });
 });
 
@@ -485,6 +544,8 @@ describe("the cron route", () => {
   });
 
   it("starts the weekly run, and answers with its id", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MONDAY);
     newsSources.googleNews(FINE, "AI Act");
     const response = await cron();
     expect(response.status).toBe(202);

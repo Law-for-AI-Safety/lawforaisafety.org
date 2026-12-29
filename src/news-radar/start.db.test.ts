@@ -46,6 +46,9 @@ const call = (body: unknown, secret = "test-cron-secret") =>
   );
 
 beforeEach(async () => {
+  // Within a week of FINE, so the run takes it as new.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-30T06:00:00Z"));
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.stubEnv("CRON_SECRET", "test-cron-secret");

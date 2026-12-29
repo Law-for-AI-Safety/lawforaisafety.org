@@ -17,6 +17,7 @@ import { route, routeOrigin } from "./network";
 /** Where the fake outlet feeds live: `${FEEDS_ORIGIN}/lawfare.xml` and so on. */
 export const FEEDS_ORIGIN = "https://feeds.test";
 
+/** An article a source returns; an empty `date` leaves it undated. */
 export type FakeArticle = { title: string; url: string; outlet: string; date: string; summary?: string };
 type Failure = "http" | "network" | "hang" | "page";
 
@@ -28,7 +29,7 @@ class FakeNewsSources {
   private feeds = new Map<string, { format: "rss" | "atom"; articles: FakeArticle[] }>();
   private failures = new Map<SourceId, Failure>();
   private failingFeeds = new Map<string, Failure>();
-  private failingSearches: { source: SourceId; text: string }[] = [];
+  private failingSearches: { source: SourceId; text: string; how: Failure; times: number }[] = [];
 
   reset(): void {
     this.requests.length = 0;
@@ -39,9 +40,20 @@ class FakeNewsSources {
     this.failingSearches = [];
   }
 
-  /** Google News (or OpenAlex) answers 503 to searches whose query contains `text`; the others work. */
-  failSearches(text: string, source: "google_news" | "openalex" = "google_news"): void {
-    this.failingSearches.push({ source, text });
+  /** Google News (or OpenAlex) fails searches whose query contains `text`, as `down` fails a whole source; the others work. */
+  failSearches(text: string, source: "google_news" | "openalex" = "google_news", how: Failure = "http"): void {
+    this.failingSearches.push({ source, text, how, times: Infinity });
+  }
+
+  /** Google News turns away the next search whose query contains `text`, and answers it when asked again. */
+  failNextSearch(text: string): void {
+    this.failingSearches.push({ source: "google_news", text, how: "http", times: 1 });
+  }
+
+  private failSearch(source: SourceId, query: string): Failure | undefined {
+    const failing = this.failingSearches.find((f) => f.source === source && f.times > 0 && query.includes(f.text));
+    if (failing) failing.times--;
+    return failing?.how;
   }
 
   /** Google News returns `article` for searches whose query contains `when` (any search if left out). */
@@ -92,7 +104,10 @@ class FakeNewsSources {
   async handle(source: SourceId, request: Request): Promise<Response> {
     const url = new URL(request.url);
     this.requests.push({ source, url, userAgent: request.headers.get("user-agent") });
-    const failure = this.failures.get(source) ?? (source === "outlet_feeds" ? this.failingFeeds.get(feedKey(url.href)) : undefined);
+    const query = url.searchParams.get(source === "openalex" ? "search" : "q") ?? "";
+    const failure =
+      this.failures.get(source) ??
+      (source === "outlet_feeds" ? this.failingFeeds.get(feedKey(url.href)) : this.failSearch(source, query));
     if (failure === "network") throw new TypeError("fetch failed");
     if (failure === "hang") {
       return new Promise((_, reject) =>
@@ -101,10 +116,6 @@ class FakeNewsSources {
     }
     if (failure === "http") return new Response("Service Unavailable", { status: 503 });
     if (failure === "page") return new Response("<html><body>Please solve this puzzle to continue</body></html>", { headers: { "Content-Type": "text/html" } });
-    const query = url.searchParams.get(source === "openalex" ? "search" : "q") ?? "";
-    if (this.failingSearches.some((f) => f.source === source && query.includes(f.text))) {
-      return new Response("Service Unavailable", { status: 503 });
-    }
     switch (source) {
       case "outlet_feeds": {
         const feed = this.feeds.get(feedKey(url.href)) ?? (DEFAULT_FEEDS.has(feedKey(url.href)) ? { format: "rss" as const, articles: [] } : null);
@@ -112,12 +123,12 @@ class FakeNewsSources {
         return feed.format === "atom" ? atom(feed.articles) : rss(feed.articles, "outlet");
       }
       case "google_news":
-        return rss(this.matching(source, url.searchParams.get("q") ?? ""), "google");
+        return rss(this.matching(source, query), "google");
       case "eu_digital":
         return rss(this.published.eu_digital.map((p) => p.article), "commission");
       case "openalex":
         return Response.json({
-          results: this.matching(source, url.searchParams.get("search") ?? "").map((a, i) => ({
+          results: this.matching(source, query).map((a, i) => ({
             id: `https://openalex.org/W${i}`,
             doi: a.url,
             display_name: a.title,
@@ -144,7 +155,7 @@ function rss(articles: FakeArticle[], style: "google" | "commission" | "outlet")
         : `<p>${a.summary ?? ""}</p>`;
   const items = articles
     .map(
-      (a) => `<item><title>${xml(style === "google" ? `${a.title} - ${a.outlet}` : a.title)}</title><link>${xml(a.url)}</link><pubDate>${new Date(a.date).toUTCString()}</pubDate>` +
+      (a) => `<item><title>${xml(style === "google" ? `${a.title} - ${a.outlet}` : a.title)}</title><link>${xml(a.url)}</link>${a.date && `<pubDate>${new Date(a.date).toUTCString()}</pubDate>`}` +
         `<description>${xml(description(a))}</description>` +
         (style === "google" ? `<source url="https://${a.outlet.toLowerCase().replace(/\s+/g, "")}.example">${xml(a.outlet)}</source>` : "") +
         `</item>`,
