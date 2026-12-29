@@ -8,6 +8,7 @@ import { newsSources, type FakeArticle } from "../../test/fakes/news-sources";
 import { POST } from "../app/api/cron/news-radar/route";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { runNewsRadar, setRunSleep } from "./run";
+import { GOOGLE_NEWS_GIVE_UP, googleNews } from "./sources/google-news";
 import { outletFeeds } from "./sources/outlet-feeds";
 import { USER_AGENT } from "./sources/http";
 import { SOURCES } from "./sources";
@@ -42,6 +43,8 @@ const OFF_TOPIC: FakeArticle = {
 };
 
 const run = (now = MONDAY, trigger: "schedule" | "manual" = "schedule") => runNewsRadar({ trigger, now, sleep: noWait });
+/** The default topics' queries in the order Google News is asked them: each topic's first, then each one's second, and so on. */
+const SEARCHES = [0, 1, 2, 3].flatMap((turn) => DEFAULT_SETTINGS.topics.flatMap((t) => t.queries.slice(turn, turn + 1)));
 const items = () => db.select().from(newsRadarItems).orderBy(newsRadarItems.title);
 const cron = (secret = "test-cron-secret") =>
   POST(new Request("https://lawforaisafety.test/api/cron/news-radar", { method: "POST", headers: { Authorization: `Bearer ${secret}` } }));
@@ -90,7 +93,8 @@ describe("a run", () => {
 
     expect(newsSources.requests.every((r) => r.userAgent === USER_AGENT)).toBe(true);
     // One Google News search per query, each outlet feed once, one OpenAlex search per topic, the Commission's feed.
-    expect(newsSources.to("google_news").map((url) => url.searchParams.get("q"))).toEqual(DEFAULT_SETTINGS.topics.flatMap((t) => t.queries.map((q) => `${q} when:7d`)));
+    expect(newsSources.to("google_news").map((url) => url.searchParams.get("q"))).toEqual(SEARCHES.map((q) => `${q} when:7d`));
+    expect(SEARCHES).toHaveLength(DEFAULT_SETTINGS.topics.flatMap((t) => t.queries).length);
     expect(newsSources.to("outlet_feeds")).toHaveLength(DEFAULT_SETTINGS.feeds.length);
     expect(newsSources.to("openalex")).toHaveLength(DEFAULT_SETTINGS.topics.length);
     expect(newsSources.to("eu_digital")).toHaveLength(1);
@@ -385,14 +389,13 @@ describe("a source failing", () => {
     newsSources.googleNews(LAWSUIT, "lawsuit");
     newsSources.failSearches("lawsuit");
     const result = await run();
-    const queries = DEFAULT_SETTINGS.topics.flatMap((t) => t.queries);
-    const failed = queries.filter((q) => q.includes("lawsuit"));
+    const failed = SEARCHES.filter((q) => q.includes("lawsuit"));
     expect(result.sources[0]).toEqual({
       source: "google_news",
       ok: true,
       found: 1,
       relevant: 1,
-      problems: [`${failed.length} of ${queries.length} searches not answered: Google News answered HTTP 503`],
+      problems: [`${failed.length} of ${SEARCHES.length} searches not answered: Google News answered HTTP 503`],
     });
     expect((await items()).map((i) => i.title)).toEqual([FINE.title]);
   });
@@ -403,7 +406,7 @@ describe("a source failing", () => {
     const result = await run();
     expect(result.sources[0]).toEqual({ source: "google_news", ok: true, found: 1, relevant: 1 });
     const asked = newsSources.to("google_news").map((url) => url.searchParams.get("q"));
-    expect(asked).toHaveLength(DEFAULT_SETTINGS.topics.flatMap((t) => t.queries).length + 1);
+    expect(asked).toHaveLength(SEARCHES.length + 1);
     expect(asked.at(-1)).toBe("AI lawsuit harm when:7d");
   });
 
@@ -411,10 +414,36 @@ describe("a source failing", () => {
     newsSources.googleNews(FINE, "AI Act");
     newsSources.failSearches("lawsuit", "google_news", "hang");
     const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sleep: noWait, budgetMs: 500 });
-    const queries = DEFAULT_SETTINGS.topics.flatMap((t) => t.queries);
-    const before = queries.findIndex((q) => q.includes("lawsuit"));
-    expect(result.sources[0]).toEqual({ source: "google_news", ok: true, found: 1, relevant: 1, problems: [`${queries.length - before} of ${queries.length} searches not answered: out of time`] });
+    const before = SEARCHES.findIndex((q) => q.includes("lawsuit"));
+    expect(result.sources[0]).toEqual({ source: "google_news", ok: true, found: 1, relevant: 1, problems: [`${SEARCHES.length - before} of ${SEARCHES.length} searches not answered: out of time`] });
     expect((await items()).map((i) => i.title)).toEqual([FINE.title]);
+  });
+
+  it("moves on from a Google News search that is never answered", async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(100));
+    const [first, second] = DEFAULT_SETTINGS.topics;
+    const topics = [{ ...first, queries: ["stuck", '"AI Act"'] }, { ...second, queries: ['"AI Office"'] }];
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, topics }, "tech@example.com");
+    newsSources.googleNews(FINE, "AI Act");
+    newsSources.failSearches("stuck", "google_news", "hang");
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [googleNews], sleep: noWait });
+    expect(result.sources).toEqual([
+      { source: "google_news", ok: true, found: 1, relevant: 1, problems: ["1 of 3 searches not answered: Google News did not answer in time"] },
+    ]);
+  });
+
+  it("stops asking Google News once it refuses several searches in a row", async () => {
+    const refused = Array.from({ length: 10 }, (_, i) => `refused ${i}`);
+    const topics = [{ ...DEFAULT_SETTINGS.topics[0], queries: ['"AI Act"', ...refused] }];
+    await saveNewsRadarSettings({ ...DEFAULT_SETTINGS, topics }, "tech@example.com");
+    newsSources.googleNews(FINE, "AI Act");
+    newsSources.failSearches("refused");
+    const result = await runNewsRadar({ trigger: "manual", now: MONDAY, sources: [googleNews], sleep: noWait });
+    expect(result.sources).toEqual([
+      { source: "google_news", ok: true, found: 1, relevant: 1, problems: ["10 of 11 searches not answered: Google News answered HTTP 503"] },
+    ]);
+    expect(newsSources.to("google_news")).toHaveLength(1 + GOOGLE_NEWS_GIVE_UP);
   });
 
   it("fails Google News when no search is answered in time", async () => {
@@ -475,8 +504,7 @@ describe("a source failing", () => {
     newsSources.failSearches("when:");
     const result = await run();
     expect(result.sources[0]).toEqual({ source: "google_news", ok: false, error: "Google News answered HTTP 503" });
-    // Refused every time, so no search is tried again.
-    expect(newsSources.to("google_news")).toHaveLength(DEFAULT_SETTINGS.topics.flatMap((t) => t.queries).length);
+    expect(newsSources.to("google_news")).toHaveLength(GOOGLE_NEWS_GIVE_UP);
   });
 });
 

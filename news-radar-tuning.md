@@ -28,7 +28,7 @@ npm run -s news-radar -- settings put proposed.json                 # saves; onl
 
 - `id`: keep it when editing a topic, so stored items keep their topic. Leave it out for a new topic and one is made from its name; a new topic may leave out empty `require` and `exclude` lists too.
 - `name`: what the team sees.
-- `queries`: the searches sent to Google News (one search each) and OpenAlex (ORed together per topic), as written, so put a phrase in double quotes (`"AI Act" fine`). Google News has time for about 60 different ones across all topics; past that the later topics' searches are left out, and the Last run line says so.
+- `queries`: the searches sent to Google News (one search each) and OpenAlex (ORed together per topic), as written, so put a phrase in double quotes (`"AI Act" fine`). Google News has time for about 60 different ones across all topics; past that each topic's last ones are left out, and the Last run line says so.
 - `include`: an item matches the topic only if its title or summary holds one of these, as whole words, ignoring case, accents and punctuation. Each one found scores a point, two in the title. The Commission's digital policy feed and the outlet feeds are read whole, so `include` also decides what they bring in.
 - `require`: when not empty, an item must also hold one of these (the shared list of AI words, say).
 - `exclude`: an item holding any of these never matches the topic.
