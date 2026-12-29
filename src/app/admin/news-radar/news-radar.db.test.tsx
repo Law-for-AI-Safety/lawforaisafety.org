@@ -749,6 +749,8 @@ describe("the settings page", () => {
     await userEvent.type(added.getByLabelText(/^Search terms/), "deepfake ruling");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Give each topic at least one include keyword."));
+    // The alert shows a moment before the form is enabled again, and typing into a disabled field is lost.
+    await waitFor(() => expect(added.getByLabelText(/^Include keywords/)).toBeEnabled());
     await userEvent.type(added.getByLabelText(/^Include keywords/), "deepfake{enter}ruling");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved."));
@@ -790,6 +792,8 @@ describe("the settings page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Put each feed's address, starting https://, at the end of its line: Lawfare"));
 
+    // The alert shows a moment before the form is enabled again, and a disabled field can't be cleared.
+    await waitFor(() => expect(feeds).toBeEnabled());
     await userEvent.clear(feeds);
     await userEvent.type(feeds, "Lawfare https://www.lawfaremedia.org/feeds/articles{enter}{enter}EDRi https://edri.org/feed/");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
