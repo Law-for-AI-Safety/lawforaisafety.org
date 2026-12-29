@@ -95,12 +95,16 @@ export async function getOpportunityBySlug(slug: string): Promise<Opportunity | 
 
 /** Tags the public pages' cached reads; `src/lib/opportunities-flow.ts` clears it on every write. */
 export const OPPORTUNITIES_CACHE_TAG = "opportunities";
-const PUBLIC_CACHE = { tags: [OPPORTUNITIES_CACHE_TAG], revalidate: 3600 };
+// Kept until a write clears it, with no expiry: each refresh wakes the database, which Netlify
+// bills for by the time it stays awake, so a timed refresh would wake it for every visit after
+// a quiet spell, crawlers included.
+const PUBLIC_CACHE = { tags: [OPPORTUNITIES_CACHE_TAG], revalidate: false as const };
 
 // The public board and listing pages read through Next's data cache, so a visit needn't wake
-// the database. Writes through the flow clear it at once. A change made around the flow (a
-// seed, a manual SQL fix) waits for the hour to pass, and then one more visit: the first
-// request after that is still served the cached list while it refreshes in the background.
+// the database. Writes through the flow clear it at once. Whether a listing has closed is worked
+// out from the date on each render, not stored, so a listing still leaves the board when its
+// closing day ends without the cache being refreshed. A change made around the flow (a seed, a
+// manual SQL fix) shows only after the next write through the flow or the next deploy.
 // Admin pages and the API read the uncached functions above; the sitemap shares the cached list.
 // On Netlify the data cache is kept per deploy, so each deploy starts with it empty.
 export const getCachedOpportunities = unstable_cache(getPublishedOpportunities, ["opportunities"], PUBLIC_CACHE);

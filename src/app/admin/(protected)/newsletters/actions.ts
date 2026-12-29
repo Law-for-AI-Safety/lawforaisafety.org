@@ -481,9 +481,10 @@ export async function recoverNewsletter(id: unknown): Promise<{ ok: true } | Ref
       return brevoFailure(err, "look up the campaign");
     }
   }
-  if (campaign === null) await releaseClaim(args.data, { clearCampaign: true });
-  else if (campaign.status === "draft") await releaseClaim(args.data);
-  else if (STOPPED.includes(campaign.status)) {
+  if (campaign === null || campaign.status === "draft") {
+    await releaseClaim(args.data, { clearCampaign: campaign === null });
+    backToDraft(row);
+  } else if (STOPPED.includes(campaign.status)) {
     await returnToDraft(args.data, actor.email);
     backToDraft(row);
   } else {
