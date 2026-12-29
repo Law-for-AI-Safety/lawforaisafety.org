@@ -37,7 +37,8 @@
     "predemo": "npm install --prefix demo --no-audit --no-fund",
     "demo": "tsx demo/index.ts",
     "opportunities": "node --import tsx scripts/opportunities.ts",
-    "news-radar": "node --import tsx scripts/news-radar.ts"
+    "news-radar": "node --import tsx scripts/news-radar.ts",
+    "funding-budget": "node scripts/funding-budget.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

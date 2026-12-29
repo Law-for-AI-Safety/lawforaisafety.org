@@ -69,3 +69,7 @@ lighthouse-report.html
 /demo/.scratch/
 /demo/output/
 orca.yaml
+
+# Claude Code: the project's skills are shared, everything else (local settings, worktrees, pasted images) is not
+/.claude/*
+!/.claude/skills/

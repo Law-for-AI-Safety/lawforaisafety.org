@@ -43,6 +43,8 @@ GNews (gnews.io) is fine on its free plan: GNews confirmed by email that our use
 
 When asked for a document or write-up (research, a plan, an outline), write it as a markdown file in `local-docs/` (gitignored) and give its path; don't make an Artifact or a Claude Doc.
 
+Funding budget pages are the exception to markdown: they are HTML files in `local-docs/`, made with the `funding-budget` skill (`.claude/skills/funding-budget/SKILL.md`). Their figures never go in the repo, an issue or a PR.
+
 Migrations in `netlify/database/migrations/` are applied automatically on deploy, so there's no migration step to remind anyone of after a merge.
 
 ## Testing
