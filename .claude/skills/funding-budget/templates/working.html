@@ -150,22 +150,25 @@ const S = { people: 5, rate: 100, cont: 20 }; // starting values of the input bo
 
 const net = () => Math.round(S.rate * GBP); // for a rate already in euros, drop GBP and change the box's label
 const gross = () => Math.round(net() * VAT);
+// The rates the text quotes, by data-v name.
+const rates = () => ({ net: eur(net()), gross: eur(gross()), gbp: `€${GBP}`, vat: `${Math.round((VAT - 1) * 100)}%` });
 
-// Every item gives three values, for [Min, Rec, Max]. `recurring: true` puts it in year two as well.
+// Every item gives three values, for [Min, Rec, Max], as a function so that it follows the
+// input boxes: `() => [S.people, S.people, S.people]`. `recurring: true` puts it in year two as well.
 const days = (label, perTier, why, opts) => ({
-  label, why, ...opts, days: () => perTier,
-  calc: () => `${list(perTier)} days at ${eur(gross())} (${eur(net())} + VAT)`,
-  cost: () => perTier.map(d => d * gross()),
+  label, why, ...opts, days: perTier,
+  calc: () => `${list(perTier())} days at ${eur(gross())} (${eur(net())} + VAT)`,
+  cost: () => perTier().map(d => d * gross()),
 });
 const cost = (label, calc, euros, why, opts) => ({ label, why, ...opts, calc, cost: euros });
 
 const build = [
-  days("Example item A", [2, 3, 4], "[Why it's needed.]"),
-  days("Example item B", [1, 2, 3], "[Why it's needed.]"),
+  days("Example item A", () => [2, 3, 4], "[Why it's needed.]"),
+  days("Example item B", () => [1, 2, 3], "[Why it's needed.]"),
 ];
 const buildDays = () => add(build.map(r => r.days()));
 const contingency = {
-  label: "Contingency", why: "For build work that turns out harder than planned.",
+  label: "Contingency", contingency: true, why: "For build work that turns out harder than planned.",
   calc: () => `${S.cont}% of ${list(buildDays())} days, at ${eur(gross())}`,
   days: () => buildDays().map(d => d * S.cont / 100),
   cost: () => contingency.days().map(d => d * gross()),
@@ -174,7 +177,7 @@ const contingency = {
 const groups = [
   { name: "Example group A", color: "--teal", rows: [...build, contingency] },
   { name: "Example group B", color: "--claret", rows: [
-    days("Example item C", [4, 6, 12], "[Why it's needed.]", { recurring: true }),
+    days("Example item C", () => [4, 6, 12], "[Why it's needed.]", { recurring: true }),
   ] },
   { name: "Example group C", color: "--sand", rows: [
     cost("Example item D", () => `[Plan name and what it includes], 0 / ${S.people} / ${S.people} people at €10 a month + VAT`,
@@ -190,12 +193,13 @@ const groups = [
 const TIERS = ["Minimum", "Recommended", "Maximum"];
 function eur(n) { return "€" + Math.round(n).toLocaleString("en-GB"); }
 function k(n) { return n < 1000 ? eur(n) : "€" + (n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, "") + "k"; }
-function list(a) { return a.map(x => +x.toFixed(1)).join(" / "); }
+function list(a) { return a.map(x => +x.toFixed(2)).join(" / "); }
 function add(tiers) { return [0, 1, 2].map(i => tiers.reduce((sum, t) => sum + t[i], 0)); }
 // Each line is rounded to whole euros before adding, so the figures shown add up exactly.
 const euros = r => r.cost().map(Math.round);
 const total = rows => add(rows.map(euros));
 
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const byId = id => document.getElementById(id);
 const cells = id => [0, 1, 2].map(i => `<td class="n" id="${id}-${i}"></td>`).join("");
 const put = (id, tiers) => tiers.forEach((x, i) => { byId(`${id}-${i}`).textContent = x ? eur(x) : "–"; });
@@ -203,11 +207,11 @@ const put = (id, tiers) => tiers.forEach((x, i) => { byId(`${id}-${i}`).textCont
 const rows = groups.flatMap(g => g.rows);
 rows.forEach((r, i) => { r.id = `r${i}`; });
 byId("items").innerHTML = groups.map((g, i) =>
-  `<tr class="g"><th colspan="4">${g.name}</th></tr>` +
-  g.rows.map(r => `<tr class="i"${r.recurring ? " data-recurring" : ""}><td>${r.label}<small class="calc" id="${r.id}-calc"></small><details><summary>What it's for</summary><p>${r.why}</p></details></td>${cells(r.id)}</tr>`).join("") +
-  `<tr class="s"><td>${g.name} subtotal</td>${cells(`g${i}`)}</tr>`).join("") +
+  `<tr class="g"><th colspan="4">${esc(g.name)}</th></tr>` +
+  g.rows.map(r => `<tr class="i"${r.recurring ? " data-recurring" : ""}><td>${esc(r.label)}<small class="calc" id="${r.id}-calc"></small><details><summary>What it's for</summary><p>${r.why}</p></details></td>${cells(r.id)}</tr>`).join("") +
+  `<tr class="s"><td>${esc(g.name)} subtotal</td>${cells(`g${i}`)}</tr>`).join("") +
   `<tr class="t"><td>Total, year one</td>${cells("total")}</tr><tr class="m"><td>Per month</td>${cells("month")}</tr>`;
-byId("legend").innerHTML = groups.map(g => `<span><i style="background:var(${g.color})"></i>${g.name}</span>`).join("");
+byId("legend").innerHTML = groups.map(g => `<span><i style="background:var(${g.color})"></i>${esc(g.name)}</span>`).join("");
 document.querySelectorAll("[data-in]").forEach(input => { input.value = S[input.dataset.in]; });
 
 function update() {
@@ -233,20 +237,21 @@ function update() {
     minK: k(min), recK: k(rec), maxK: k(max), y2K: k(y2),
     minM: eur(min / 12), recM: eur(rec / 12), maxM: eur(max / 12), y2M: eur(y2 / 12),
     topName: groups[top].name, topShare: `${Math.round(sums[top][1] / (rec || 1) * 100)}%`,
-    days: list([workDays]), cont: eur(euros(contingency)[1]),
-    net: eur(net()), gross: eur(gross()), gbp: `€${GBP}`, vat: `${Math.round((VAT - 1) * 100)}%`,
+    days: `${+workDays.toFixed(1)}`, cont: eur(total(rows.filter(r => r.contingency))[1]),
+    ...rates(),
   };
   document.querySelectorAll("[data-v]").forEach(e => { e.textContent = v[e.dataset.v] ?? `[unknown figure: ${e.dataset.v}]`; });
 
   const widest = Math.max(...year1) || 1;
   byId("bars").innerHTML = TIERS.map((name, i) =>
     `<div class="row"><b>${name}</b><div class="bar">` +
-    groups.map((g, j) => `<div title="${g.name}: ${eur(sums[j][i])}" style="width:${+(sums[j][i] / widest * 100).toFixed(2)}%;background:var(${g.color})"></div>`).join("") +
+    groups.map((g, j) => `<div title="${esc(g.name)}: ${eur(sums[j][i])}" style="width:${+(sums[j][i] / widest * 100).toFixed(2)}%;background:var(${g.color})"></div>`).join("") +
     `</div><span class="tot">${eur(year1[i])}<small>${eur(year1[i] / 12)} a month</small></span></div>`).join("");
 
   window.budget = { v, years: groups.map((g, i) => ({ name: g.name, year1: sums[i][1], year2: year2[i] })) };
 }
-document.querySelector(".ctl").addEventListener("input", e => {
+document.addEventListener("input", e => {
+  if (!e.target.dataset.in) return;
   S[e.target.dataset.in] = Math.max(0, +e.target.value || 0);
   update();
 });

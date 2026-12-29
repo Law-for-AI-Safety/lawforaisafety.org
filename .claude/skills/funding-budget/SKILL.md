@@ -42,10 +42,11 @@ To bring an older page up to this standard, move its line items and text into a 
 
 In the script:
 
-- `days(label, [min, rec, max], why, opts)` is work priced at the day rate. `cost(label, calc, euros, why, opts)` is anything else. `calc` returns the calculation line and `euros` returns the three amounts including VAT.
+- `days(label, () => [min, rec, max], why, opts)` is work priced at the day rate. `cost(label, calc, euros, why, opts)` is anything else. `calc` returns the calculation line and `euros` returns the three amounts including VAT. All of these are functions, so an item can use a value in `S` and follow its input box.
 - `{ recurring: true }` as `opts` marks an item as recurring and puts it in year two. Anything else is one-off. The calculation line says which.
-- Items in `build` are the ones contingency applies to.
-- Every figure in the text is `<span data-v="name"></span>`, never typed. The names are in the `v` object. Add to `v` if the text needs another.
+- Items in `build` are the ones contingency applies to. With no build work, drop the `contingency` row, its input box, and the figure and wording about it on both pages.
+- Labels and group names are plain text. The "What it's for" text can contain HTML, such as a link.
+- Every figure in the text is `<span data-v="name"></span>`, never typed. The names are in the `v` object. The rates among them come from `rates`, in the part to edit.
 - Each line is rounded to whole euros before adding, so the figures shown add up exactly.
 
 ## The pitch page
@@ -66,7 +67,7 @@ The tier names differ on purpose, because "Proposed" reads better to a funder. `
 
 ## Rules for the content
 
-- **Currency and VAT.** The organisation is in Belgium (`src/app/organisation.ts`), so figures are in euros including 21% VAT, which a small nonprofit usually can't reclaim. Say so on the page, and that every figure falls by about a sixth if it can. Convert pounds and dollars at the European Central Bank (ECB) reference rate for a named date, and state the rate. The template has a rate for pounds (`GBP`). Add one for dollars the same way, or remove what isn't used.
+- **Currency and VAT.** The organisation is in Belgium (`src/app/organisation.ts`), so figures are in euros including 21% VAT, which a small nonprofit usually can't reclaim. Say so on the page, and that every figure falls by about a sixth if it can. Convert pounds and dollars at the European Central Bank (ECB) reference rate for a named date, and state the rate. The template has a rate for pounds: `GBP`, used in `net` and shown through `gbp` in `rates`. Add one for dollars the same way. If nothing is in pounds, remove `GBP` from all three places, the sentence quoting it on both pages, and "in pounds" from the day-rate label.
 - **People's time.** Days times a day rate, shown both before and with VAT. Justify the rate with a market comparison, such as ITJobsWatch medians, with each source named and dated.
 - **Prices.** List prices on yearly contracts, checked on a named date. Name the plan and what it includes. Label anything that isn't a quote as an estimate: "About €X + VAT; replace with a quote".
 - **Tiers.** Minimum is the smallest version that still works. Maximum adds what is worth it only if a funder asks.
@@ -92,6 +93,6 @@ The tier names differ on purpose, because "Proposed" reads better to a funder. `
    npm run -s funding-budget -- check local-docs/<topic>-budget.html [local-docs/<topic>-budget-pitch.html]
    ```
 
-   It confirms that subtotals and totals add up, a month is the total divided by 12, year two is the recurring lines only, and the text and chart agree with the table. It changes each input box and checks all of that again. With a pitch page, it confirms every filled figure matches. It also lists template text still to replace.
+   It confirms that subtotals and totals add up, a month is the total divided by 12, year two is the recurring lines only, and the text and chart agree with the table. It tries several values in each input box and checks all of that again. With a pitch page, it confirms every filled figure matches. It also lists template text still to replace.
 2. Take screenshots with `shot file://<absolute path> --size 1440x900` and `shot file://<absolute path> --mobile --full`, and look at both. The chart and table should read well on a phone, with no sideways scroll.
 3. Read the text against the rules above. The check can't see a figure typed into a sentence, an abbreviation that isn't spelled out, or an estimate that isn't labelled.

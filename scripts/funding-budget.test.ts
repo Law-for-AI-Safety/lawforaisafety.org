@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { USAGE, checkPitch, checkWorking, fillPitch, main, placeholders } from "./funding-budget.mjs";
+import { USAGE, checkPitch, checkWorking, fillPitch, main, openWorking, placeholders } from "./funding-budget.mjs";
 
 /** The funding budget command, run on the skill's own templates and on broken copies of them. */
 
@@ -37,7 +37,7 @@ describe("checkWorking", () => {
     ["year two", "g.rows.filter(r => r.recurring)", "g.rows", "Year two isn't the recurring items at the recommended level"],
     ["the chart", "${eur(year1[i])}<small>", "${eur(year1[i] + 1)}<small>", "The chart's totals don't match the table's"],
     ["a figure in the text", 'data-v="recK"', 'data-v="recX"', 'Nothing fills data-v="recX"'],
-    ["an input box", 'data-in="people"', 'data-in="persons"', `Changing the "persons" box doesn't change the total`],
+    ["an input box", 'data-in="people"', 'data-in="persons"', `Changing the "persons" box changes nothing`],
   ])("reports a fault in %s", (_name, from, to, problem) => {
     expect(checkWorking(edit(working, from, to))).toContain(problem);
   });
@@ -47,9 +47,47 @@ describe("checkWorking", () => {
     expect(checkWorking(stuck)).toContain(`After changing "rate": "Total, year one" isn't the sum of the subtotals`);
   });
 
+  it("passes a box that changes only a price band well above its starting value", () => {
+    const band = edit(working, "[0, S.people, S.people].map(p => p * 10 * 12 * VAT)", "[0, 1, 1].map(p => p * (S.people > 20 ? 2000 : 1000))");
+    expect(checkWorking(band)).toEqual([]);
+  });
+
   it("reports a script error, and a page that isn't a working page", () => {
     expect(checkWorking(edit(working, "const VAT = 1.21;", "nonsense();"))).toEqual(["Script error: nonsense is not defined"]);
     expect(checkWorking(pitch)).toEqual(["The page's script sets no window.budget; is this a working page?"]);
+  });
+});
+
+describe("the working page", () => {
+  const filled = (html: string) => openWorking(fillPitch(html, pitch)).window.document;
+  const table = (html: string) => openWorking(html).window.document;
+
+  it("shows quarter days as they are priced", () => {
+    const row = table(edit(working, "() => [2, 3, 4]", "() => [0.25, 3, 4]")).getElementById("r0-calc");
+    expect(row?.textContent).toContain("0.25 / 3 / 4 days");
+  });
+
+  it("counts contingency only when it is a row in the table", () => {
+    const without = edit(edit(working, "[...build, contingency]", "[...build]"), 'data-in="cont"', "disabled");
+    expect(filled(without).querySelector('[data-v="cont"]')?.textContent).toBe("€0");
+  });
+
+  it("works with a rate in euros and no assumption boxes", () => {
+    let euros = edit(working, "const GBP = 1.2;", "");
+    euros = edit(euros, "S.rate * GBP", "S.rate");
+    euros = edit(euros, "gbp: `€${GBP}`, ", "");
+    euros = edit(euros, ': £1 = <span data-v="gbp"></span>', "");
+    euros = euros.replace(/<div class="ctl">[\s\S]*?<\/div>/, "");
+    expect(euros).not.toContain("<input");
+    expect(checkWorking(euros)).toEqual([]);
+  });
+
+  it("copes with quotes and angle brackets in a group's name", () => {
+    const name = 'The "Ask" <tool>';
+    const page = filled(edit(working, '"Example group A"', JSON.stringify(name)));
+    expect(page.querySelector("#legend span")?.textContent).toBe(name);
+    expect(page.querySelector("#bars .bar div")?.getAttribute("title")).toMatch(`${name}: €`);
+    expect(page.querySelector("#years td")?.textContent).toBe(name);
   });
 });
 

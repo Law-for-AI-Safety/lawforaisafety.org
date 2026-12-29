@@ -20,8 +20,11 @@ export const USAGE = `Usage: npm run -s funding-budget -- <command>
 /** The working page's tier names, and what the pitch page calls them. */
 const PITCH_TIERS = { Minimum: "Lean", Recommended: "Proposed", Maximum: "Extended" };
 
-/** @param {string} html */
-function openWorking(html) {
+/**
+ * A page as its own script leaves it, with any error the script threw.
+ * @param {string} html
+ */
+export function openWorking(html) {
   /** @type {string[]} */
   const errors = [];
   const virtualConsole = new VirtualConsole();
@@ -88,7 +91,8 @@ export function checkWorking(html) {
   if (errors.length) return errors;
   const { document } = window;
   const problems = sumProblems(window);
-  const totals = () => [...document.querySelectorAll("#items tr.t td.n")].map((cell) => cell.textContent).join();
+  // The figures as well as the table, since a box may change only year two.
+  const shown = () => document.getElementById("items").textContent + JSON.stringify(window.budget);
   for (const input of document.querySelectorAll("input")) {
     const name = input.dataset.in ?? input.outerHTML;
     const set = (value) => {
@@ -96,10 +100,15 @@ export function checkWorking(html) {
       input.dispatchEvent(new window.Event("input", { bubbles: true }));
     };
     const original = input.value;
-    const before = totals();
-    set(String(Number(original) * 2 + 1));
-    if (totals() === before) problems.push(`Changing the "${name}" box doesn't change the total`);
-    problems.push(...sumProblems(window).map((problem) => `After changing "${name}": ${problem}`));
+    const before = shown();
+    let changed = false;
+    // The last is far higher, for a price that is flat up to some number.
+    for (const value of [0, Number(original) * 2 + 1, Number(original) * 100 + 1]) {
+      set(String(value));
+      changed ||= shown() !== before;
+      problems.push(...sumProblems(window).map((problem) => `After changing "${name}": ${problem}`));
+    }
+    if (!changed) problems.push(`Changing the "${name}" box changes nothing`);
     set(original);
   }
   return [...new Set([...problems, ...errors])];
