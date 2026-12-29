@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { defaultDirs, servedRedirects } from "./src/cms/content-files";
+import { FUNDING_DOCUMENT_HEADERS, FUNDING_DOCUMENT_SOURCE } from "./src/funding/document-headers";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -88,6 +89,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
         ],
       },
+      // An uploaded funding document: sandboxed, and framed only by its own admin page.
+      { source: FUNDING_DOCUMENT_SOURCE, headers: FUNDING_DOCUMENT_HEADERS },
     ];
   },
   // The CMS editor and preview read the content files, the page files (for the routes links

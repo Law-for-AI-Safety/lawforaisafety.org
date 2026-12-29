@@ -1,12 +1,12 @@
 /**
- * fetch + JSON for admin client forms, shared by the task tracker and opportunities board.
+ * fetch + JSON for admin client forms, shared by the task tracker, opportunities board and funding documents.
  * Turns the failure modes a volunteer can actually hit (offline, session expired, server
  * error page instead of JSON) into a readable sentence instead of "Failed to fetch" or
  * "Unexpected token '<'".
  */
 export async function sendJson<T = { id: string }>(
   url: string,
-  method: "POST" | "PATCH" | "DELETE",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   body?: unknown,
 ): Promise<T> {
   let response: Response;

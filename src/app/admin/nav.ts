@@ -53,6 +53,7 @@ export const NAV_ITEMS: AdminNavItem[] = [
     show: (a) => a.tracker,
     count: { key: "myOverdueTasks", label: "of your tasks overdue", urgent: true },
   },
+  { group: "Work", href: "/admin/funding", label: "Funding" },
 ];
 
 /** The account menu at the foot of the sidebar, above Log out. */
@@ -66,6 +67,27 @@ export const ACCOUNT_ITEMS: { href: string; label: string; show?: (access: Admin
 /** A link as the browser gets it: no functions, counts already filled in. */
 export type ShellLink = { href: string; label: string; count?: { value: number; label: string; urgent: boolean } };
 export type ShellGroup = { name: NavGroup; links: ShellLink[] };
+
+/**
+ * The sidebar's groups, in NAV_GROUPS order, from the items the signed-in person may use and
+ * each item's waiting-work count (null where it has none). A group with no items is left out.
+ */
+export function groupLinks(items: AdminNavItem[], counts: (number | null)[]): ShellGroup[] {
+  return NAV_GROUPS.map((name) => ({
+    name,
+    links: items.flatMap((item, i) => {
+      if (item.group !== name) return [];
+      const value = counts[i];
+      return [
+        {
+          href: item.href,
+          label: item.label,
+          ...(item.count && value ? { count: { value, label: item.count.label, urgent: item.count.urgent ?? false } } : {}),
+        },
+      ];
+    }),
+  })).filter((group) => group.links.length > 0);
+}
 
 export function visibleTo<T extends { show?: (access: AdminAccess) => boolean }>(items: T[], access: AdminAccess): T[] {
   return items.filter((item) => item.show?.(access) ?? true);

@@ -5,7 +5,7 @@ import { countUntriaged } from "@/lib/news-radar-store";
 import { getAdminSession } from "@/lib/session";
 import { getAdminAccess } from "./access";
 import AdminSidebar from "./AdminSidebar";
-import { ACCOUNT_ITEMS, NAV_GROUPS, NAV_ITEMS, visibleTo, type NavCountKey, type ShellGroup } from "./nav";
+import { ACCOUNT_ITEMS, NAV_ITEMS, groupLinks, visibleTo, type NavCountKey } from "./nav";
 
 const COUNTS: Record<NavCountKey, (email: string) => Promise<number>> = {
   collaboration: countCollaborationQueue,
@@ -37,20 +37,7 @@ export async function withAdminShell(children: React.ReactNode): Promise<React.R
   const items = visibleTo(NAV_ITEMS, access);
   const counts = await Promise.all(items.map((item) => (item.count ? navCount(item.count.key, session.email) : null)));
 
-  const groups: ShellGroup[] = NAV_GROUPS.map((name) => ({
-    name,
-    links: items.flatMap((item, i) => {
-      if (item.group !== name) return [];
-      const value = counts[i];
-      return [
-        {
-          href: item.href,
-          label: item.label,
-          ...(item.count && value ? { count: { value, label: item.count.label, urgent: item.count.urgent ?? false } } : {}),
-        },
-      ];
-    }),
-  })).filter((group) => group.links.length > 0);
+  const groups = groupLinks(items, counts);
 
   const account = visibleTo(ACCOUNT_ITEMS, access).map(({ href, label }) => ({ href, label }));
 

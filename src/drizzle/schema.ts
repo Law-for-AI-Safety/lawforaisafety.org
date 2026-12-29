@@ -268,6 +268,9 @@ export const adminAuditAction = pgEnum("admin_audit_action", [
   "newsletter_web_unpublish",
   "news_radar_settings",
   "news_radar_run",
+  "funding_document_upload",
+  "funding_document_replace",
+  "funding_document_delete",
 ]);
 
 // Append-only record of who did what in the admin panel. The application row
@@ -759,3 +762,18 @@ export const newsRadarSettings = pgTable(
   },
   (table) => [check("news_radar_settings_one_row", sql`${table.id} = 1`)],
 );
+
+// A self-contained HTML document an admin uploaded to /admin/funding: a grant budget or funding
+// write-up, often with its own inline script that recalculates totals. These hold private
+// figures, so they live here and never in the repository, which is public. `html` is served only
+// to signed-in admins, sandboxed (src/app/api/admin/funding/[id]/html/route.ts). Replacing a
+// document overwrites `html` and keeps its address.
+export const fundingDocuments = pgTable("funding_documents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  html: text("html").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
